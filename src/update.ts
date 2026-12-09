@@ -1,6 +1,6 @@
-// Update check against GitHub releases, like AppUpdateService in the macOS app.
-// Desktop releases use tags "desktop-vX.Y.Z" and are never marked "latest", so the macOS
-// app (which reads /releases/latest and its own "vX.Y.Z" tags) is not affected.
+// Update check against GitHub releases, like AppUpdateService in the macOS app (Dub76/keeb-shelf).
+// Releases of this repository use tags "desktop-vX.Y.Z"; the version numbers continue those
+// published in Dub76/keeb-shelf up to 0.6.0.
 
 import { t } from "./i18n.ts";
 
