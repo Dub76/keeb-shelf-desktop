@@ -81,6 +81,15 @@ export function normalize(m: Manifest): Manifest {
   return m;
 }
 
+// Moves a photo to the place of another one, like the macOS app. Unknown ids change nothing.
+export function movePhotoOnto(ids: string[], id: string, targetId: string): string[] {
+  const to = ids.indexOf(targetId);
+  if (!ids.includes(id) || to < 0) return ids;
+  const next = ids.filter((x) => x !== id);
+  next.splice(to, 0, id);
+  return next;
+}
+
 export function availableSwitches(s: Item): number {
   const mounted = (s.installations ?? []).reduce((sum: number, i: Item) => sum + (i.quantity ?? 0), 0);
   return Math.max(0, (s.quantity ?? 0) - mounted);

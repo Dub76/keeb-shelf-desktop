@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalize, parseDate, parsePrice, availableSwitches, type Manifest } from "./relations.ts";
+import { movePhotoOnto, normalize, parseDate, parsePrice, availableSwitches, type Manifest } from "./relations.ts";
 
 function manifest(): Manifest {
   return {
@@ -31,6 +31,19 @@ test("drops dangling references and orphan photos", () => {
   assert.deepEqual(m.boards[0].photoIds, ["p1"]);
   assert.equal(m.boards[0].mainPhotoId, "p1");
   assert.equal("pcbs" in m, false);
+});
+
+test("moves a photo to the place of another one and keeps that order when saving", () => {
+  const ids = ["p1", "p2", "p3"];
+  assert.deepEqual(movePhotoOnto(ids, "p1", "p3"), ["p2", "p3", "p1"]);
+  assert.deepEqual(movePhotoOnto(ids, "p3", "p1"), ["p3", "p1", "p2"]);
+  assert.deepEqual(movePhotoOnto(ids, "p2", "p2"), ids);
+  assert.deepEqual(movePhotoOnto(ids, "other", "p1"), ids);
+  assert.deepEqual(movePhotoOnto(ids, "p1", "other"), ids);
+  const m = manifest();
+  m.photos = ids.map((id) => ({ id, ownerType: "board", ownerId: "b1" }));
+  m.boards[0].photoIds = movePhotoOnto(ids, "p3", "p1");
+  assert.deepEqual(normalize(m).boards[0].photoIds, ["p3", "p1", "p2"]);
 });
 
 test("parses prices like the macOS app", () => {
