@@ -9,7 +9,7 @@ import { statistics, type Bucket } from "./stats.ts";
 import { csvFileName, exportCsv, previewCsv } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
 import { buildReport, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
-import { availableSwitches, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
+import { availableSwitches, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
 import { emptyQuery, FILTERS, filterValues, activeFilters, query, sorts, type Query, type Sort } from "./query.ts";
 import { dateTime, language, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 
@@ -301,6 +301,43 @@ async function setMainPhoto(id: string) {
   render();
 }
 
+async function reorderPhoto(id: string, targetId: string | undefined) {
+  const owner = items().find((i) => i.id === state.draft?.id);
+  if (!owner || !targetId || id === targetId || state.busy) return;
+  const next: Manifest = structuredClone(state.manifest!);
+  const item = (next[state.kind] as Item[]).find((i) => i.id === owner.id)!;
+  item.photoIds = movePhotoOnto(item.photoIds ?? [], id, targetId);
+  if (await persist(next)) syncDraftPhotos();
+  render();
+}
+
+// Large view over the whole window. A modal <dialog> outside #app, so render() leaves it alone;
+// Esc and giving the focus back on close come from the browser.
+const viewer = document.getElementById("viewer") as HTMLDialogElement;
+let viewerIndex = 0;
+
+async function showPhoto(index: number) {
+  const photos = state.draft ? photosOf(state.draft) : [];
+  const photo = photos[index];
+  if (!photo) return;
+  viewerIndex = index;
+  const src = await photoURL(photo);
+  if (viewerIndex !== index) return; // a faster key press already moved on
+  viewer.innerHTML = `<header>
+      <button data-viewer="close">${t("Großansicht schließen")}</button>
+      <span role="status">${esc(t("Foto {0} von {1}", index + 1, photos.length))}</span>
+      <span><button data-viewer="-1" title="${t("Vorheriges Foto")}" aria-label="${t("Vorheriges Foto")}" ${index === 0 ? "disabled" : ""}>◀</button>
+        <button data-viewer="1" title="${t("Nächstes Foto")}" aria-label="${t("Nächstes Foto")}" ${index === photos.length - 1 ? "disabled" : ""}>▶</button></span>
+    </header><img src="${esc(src)}" alt="${esc(photo.name)}" />`;
+  if (!viewer.open) viewer.showModal();
+}
+
+viewer.addEventListener("click", (e) => {
+  const step = (e.target as HTMLElement).closest<HTMLElement>("[data-viewer]")?.dataset.viewer;
+  if (step === "close") viewer.close();
+  else if (step) showPhoto(viewerIndex + Number(step));
+});
+
 // Photo changes save at once; carry the saved photo fields into the open draft.
 function syncDraftPhotos() {
   const saved = items().find((i) => i.id === state.draft?.id);
@@ -534,7 +571,37 @@ function refreshList() {
   hydratePhotos();
 }
 
+// render() replaces the whole page. These two carry keyboard focus, cursor and scroll position over.
+let renderedList = "";
+let renderedEntry: string | undefined;
+
+function keepPosition(): () => void {
+  const active = document.activeElement as HTMLInputElement | null;
+  const focused = active && app.contains(active) ? active : null;
+  const selector = focused && (focused.id ? `#${CSS.escape(focused.id)}`
+    : focused.tagName + [...focused.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join(""));
+  const photoId = focused?.dataset.photoId;
+  const cursor = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : [null, null];
+  const list = `${state.kind}/${state.view}`;
+  const entry = state.draft?.id;
+  const listTop = list === renderedList ? document.getElementById("items")?.scrollTop ?? 0 : 0;
+  const editorTop = entry === renderedEntry ? app.querySelector(".editor")?.scrollTop ?? 0 : 0;
+  renderedList = list;
+  renderedEntry = entry;
+  return () => {
+    document.getElementById("items")?.scrollTo(0, listTop);
+    app.querySelector(".editor")?.scrollTo(0, editorTop);
+    if (!selector) return;
+    // A button that is gone or now disabled hands the focus to its photo or the selected entry.
+    const target = [selector, photoId && `img[data-photo="${CSS.escape(photoId)}"][role]`, "#items [data-id].selected"]
+      .map((s) => (s ? app.querySelector<HTMLInputElement>(s) : null)).find((el) => el && !el.disabled);
+    target?.focus({ preventScroll: true });
+    if (target?.id && target.id === focused!.id && cursor[0] !== null) target.setSelectionRange(cursor[0], cursor[1]);
+  };
+}
+
 function render() {
+  const restorePosition = keepPosition();
   if (!state.manifest) {
     app.innerHTML = `<div class="fatal"><h1>${t("Bestand konnte nicht geladen werden")}</h1><p>${esc(translateError(state.loadError))}</p>
       <p>${t("Die Daten bleiben unverändert. Es wird nichts gespeichert, bis das Laden klappt.")}</p>
@@ -568,20 +635,21 @@ function render() {
     </aside>
     ${state.page === "stats" ? renderStats() : `<main class="list">
       <header>
-        <input type="search" id="search" placeholder="${t("Suchen")}" value="${esc(state.search)}" />
+        <input type="search" id="search" placeholder="${t("Suchen")}" title="${t("Strg+F / ⌘F")}" value="${esc(state.search)}" />
         <div class="segmented">
           <button data-view="table" class="${state.view === "table" ? "active" : ""}">${t("Tabelle")}</button>
           <button data-view="gallery" class="${state.view === "gallery" ? "active" : ""}">${t("Galerie")}</button>
         </div>
         <button data-action="csv-export" title="${t("Liste als CSV-Datei speichern")}">${t("Export")}</button>
         <button data-action="csv-import" title="${t("Einträge aus einer CSV-Datei übernehmen")}">${t("Import")}</button>
-        <button class="primary" data-action="new">+ ${esc(t(KINDS[state.kind].singular))}</button>
+        <button class="primary" data-action="new" title="${t("Strg+N / ⌘N")}">+ ${esc(t(KINDS[state.kind].singular))}</button>
       </header>
       ${renderFilters()}
       ${state.undo || state.notice ? `<div class="notice" role="status">${esc(state.notice)}${state.undo ? ` <button data-action="undo" title="${t("Strg+Z / ⌘Z")}">${t("Rückgängig")}</button>` : ""}</div>` : ""}
       <div id="items">${state.view === "table" ? renderTable() : renderGallery()}</div>
     </main>
     <section class="editor">${state.selection.length > 1 ? renderBulk() : state.draft ? renderEditor() : `<p class="empty">${t("Eintrag auswählen oder neu anlegen.")}<br><small>${t("Mehrere mit Strg-/⌘- oder Umschalt-Klick wählen, um sie gemeinsam zu bearbeiten.")}</small></p>`}</section>`}`;
+  restorePosition();
   hydratePhotos();
 }
 
@@ -612,6 +680,12 @@ function isSelected(id: string): boolean {
   return state.selection.length ? state.selection.includes(id) : id === state.draft?.id;
 }
 
+// The list is one Tab stop (the selected or first entry); arrow keys move inside it.
+function entryAttributes(item: Item, rows: Item[]): string {
+  const stop = rows.find((i) => isSelected(i.id)) ?? rows[0];
+  return `data-id="${esc(item.id)}" tabindex="${item === stop ? 0 : -1}" aria-selected="${isSelected(item.id)}"`;
+}
+
 function renderTable(): string {
   const def = KINDS[state.kind];
   const rows = filtered();
@@ -620,20 +694,20 @@ function renderTable(): string {
   const col = currentQuery().column;
   const head = (c: string) => {
     const mark = col?.key === c ? (col.desc ? " ▼" : " ▲") : "";
-    return `<th data-sort="${c}" title="${t("Nach dieser Spalte sortieren")}" ${mark ? `aria-sort="${col!.desc ? "descending" : "ascending"}"` : ""}>${esc(label(c))}${mark}</th>`;
+    return `<th ${mark ? `aria-sort="${col!.desc ? "descending" : "ascending"}"` : ""}><button data-sort="${c}" title="${t("Nach dieser Spalte sortieren")}">${esc(label(c))}${mark}</button></th>`;
   };
-  return `<table><thead><tr>${def.columns.map(head).join("")}</tr></thead><tbody>
-    ${rows.map((i) => `<tr data-id="${esc(i.id)}" class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
+  return `<table role="grid" aria-multiselectable="true" aria-label="${esc(t(def.label))}"><thead><tr>${def.columns.map(head).join("")}</tr></thead><tbody>
+    ${rows.map((i) => `<tr ${entryAttributes(i, rows)} class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
   </tbody></table>`;
 }
 
 function renderGallery(): string {
   const rows = filtered();
   if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
-  return `<div class="gallery">${rows.map((i) => {
+  return `<div class="gallery" role="listbox" aria-multiselectable="true" aria-label="${esc(t(KINDS[state.kind].label))}">${rows.map((i) => {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
     const sub = [i.manufacturer, i.format ?? i.profile ?? i.switchType].filter(Boolean).join(" · ");
-    return `<div class="card ${isSelected(i.id) ? "selected" : ""}" data-id="${esc(i.id)}">
+    return `<div class="card ${isSelected(i.id) ? "selected" : ""}" role="option" ${entryAttributes(i, rows)}>
       ${main ? `<img data-photo="${esc(main.id)}" alt="" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
       <strong>${esc(i.name)}</strong><small>${esc(sub)}</small></div>`;
   }).join("")}</div>`;
@@ -725,16 +799,18 @@ function renderEditor(): string {
         ${state.isNew ? "" : `<button class="danger" data-action="delete">${t("Löschen")}</button>
           <button data-action="duplicate" title="${t("Strg+D / ⌘D")}">${t("Duplizieren")}</button>`}
         <button data-action="discard" ${state.dirty ? "" : "disabled"}>${t("Verwerfen")}</button>
-        <button class="primary" data-action="save" ${state.dirty && !state.busy ? "" : "disabled"}>${t("Speichern")}</button>
+        <button class="primary" data-action="save" title="${t("Strg+S / ⌘S")}" ${state.dirty && !state.busy ? "" : "disabled"}>${t("Speichern")}</button>
       </div></header>
     ${mounted}${pcbHint}
     <form class="fields" onsubmit="return false">${def.fields.map((f) => `<div class="field ${f.type}">${renderField(f, d)}</div>`).join("")}</form>
     <h3>${t("Fotos")}</h3>
-    <div class="photos">${photos.map((p) => `<figure class="${p.id === d.mainPhotoId ? "main" : ""}">
-        <img data-photo="${esc(p.id)}" alt="${esc(p.name)}" />
+    <div class="photos">${photos.map((p, n) => `<figure class="${p.id === d.mainPhotoId ? "main" : ""}" data-photo-id="${esc(p.id)}" draggable="true">
+        <img data-photo="${esc(p.id)}" alt="${esc(p.name)}" role="button" tabindex="0" draggable="false" title="${t("Foto groß ansehen")}" />
         <figcaption>
           ${p.id === d.mainPhotoId ? `<span>${t("Hauptfoto")}</span>` : `<button data-action="main-photo" data-photo-id="${esc(p.id)}">${t("Als Hauptfoto")}</button>`}
           <button data-action="remove-photo" data-photo-id="${esc(p.id)}">${t("Entfernen")}</button>
+          ${photos.length > 1 ? ([[-1, "◀", t("Nach vorne")], [1, "▶", t("Nach hinten")]] as const).map(([step, sign, label]) =>
+            `<button data-action="move-photo" data-step="${step}" data-photo-id="${esc(p.id)}" title="${label}" aria-label="${label}" ${photos[n + step] ? "" : "disabled"}>${sign}</button>`).join("") : ""}
         </figcaption></figure>`).join("")}
     </div>
     <button data-action="add-photo">${t("Fotos hinzufügen …")}</button>
@@ -923,10 +999,9 @@ app.addEventListener("click", async (e) => {
     if (q) q.column = null;
     return openItem(null);
   }
-  const th = target.closest<HTMLElement>("th[data-sort]");
-  if (th) {
+  if (button?.dataset.sort) {
     const q = (state.queries[state.kind] ??= emptyQuery());
-    const key = th.dataset.sort!;
+    const key = button.dataset.sort;
     q.column = { key, desc: q.column?.key === key ? !q.column.desc : false };
     return render();
   }
@@ -942,6 +1017,8 @@ app.addEventListener("click", async (e) => {
     if (row.dataset.id === state.draft?.id || !(await confirmDiscard())) return;
     return openItem(items().find((i) => i.id === row.dataset.id) ?? null);
   }
+  const photo = target.closest<HTMLElement>(".photos img");
+  if (photo) return showPhoto(photosOf(state.draft!).findIndex((p) => p.id === photo.dataset.photo));
   switch (button?.dataset.action) {
     case "reload": return load();
     case "reset-filters": {
@@ -972,6 +1049,10 @@ app.addEventListener("click", async (e) => {
     case "mirror": return setBackupMirror(true);
     case "mirror-off": return setBackupMirror(false);
     case "remove-photo": return removePhoto(button.dataset.photoId!);
+    case "move-photo": {
+      const ids = photosOf(state.draft!).map((p) => p.id);
+      return reorderPhoto(button.dataset.photoId!, ids[ids.indexOf(button.dataset.photoId!) + Number(button.dataset.step)]);
+    }
     case "main-photo": return setMainPhoto(button.dataset.photoId!);
     case "export": return exportBackup();
     case "csv-export": return exportCsvFile();
@@ -990,9 +1071,51 @@ app.addEventListener("click", async (e) => {
   }
 });
 
+// Arrow keys, Home and End move through the list; Enter or Space works like a click, also with Ctrl/Shift.
+app.addEventListener("keydown", (e) => {
+  const target = e.target as HTMLElement;
+  if (!target.matches("#items [data-id], .photos img")) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    if (!e.repeat) target.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }));
+    return;
+  }
+  if (!target.dataset.id || e.ctrlKey || e.metaKey || e.altKey) return;
+  const entries = [...app.querySelectorAll<HTMLElement>("#items [data-id]")];
+  const gallery = app.querySelector(".gallery");
+  const perRow = gallery ? getComputedStyle(gallery).gridTemplateColumns.split(" ").length : 1;
+  const steps: Record<string, number> = { ArrowUp: -perRow, ArrowDown: perRow, Home: -Infinity, End: Infinity, ...(gallery ? { ArrowLeft: -1, ArrowRight: 1 } : {}) };
+  const step = steps[e.key];
+  if (step === undefined) return;
+  e.preventDefault();
+  const index = entries.indexOf(target) + step;
+  const next = entries[Number.isFinite(step) ? index : step < 0 ? 0 : entries.length - 1];
+  if (!next) return;
+  for (const el of entries) el.tabIndex = el === next ? 0 : -1;
+  next.focus();
+});
+
+// Ctrl/Cmd+S saves, +N starts a new entry, +F goes to the search field.
+document.addEventListener("keydown", async (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !state.manifest || state.page !== "inventory" || viewer.open) return;
+  const key = e.key.toLowerCase();
+  if (!["s", "n", "f"].includes(key)) return;
+  e.preventDefault();
+  if (e.repeat || state.busy) return;
+  if (key === "f") document.querySelector<HTMLInputElement>("#search")?.select();
+  else if (key === "s") { if (state.draft && state.dirty) await saveDraft(); }
+  else if (await confirmDiscard()) openItem(newItem(state.kind), true);
+});
+
 // Ctrl/Cmd+Z undoes the last deletion, bulk edit or CSV import; text fields keep their own undo.
+// In the large view only the arrow keys work.
 document.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement;
+  if (viewer.open) {
+    if (e.key === "ArrowLeft") showPhoto(viewerIndex - 1);
+    if (e.key === "ArrowRight") showPhoto(viewerIndex + 1);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && state.undo
     && !target.closest("input, textarea, select")) {
     e.preventDefault();
@@ -1006,7 +1129,7 @@ document.addEventListener("keydown", (e) => {
 // Pasting an image (Ctrl/Cmd+V) adds it to the open entry. In a text field only when the clipboard
 // holds no text, so pasting text keeps working.
 document.addEventListener("paste", (e) => {
-  if (state.page !== "inventory" || !state.draft || state.selection.length > 1 || !e.clipboardData) return;
+  if (viewer.open || state.page !== "inventory" || !state.draft || state.selection.length > 1 || !e.clipboardData) return;
   const files = [...e.clipboardData.items]
     .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
     .map((i) => i.getAsFile())
@@ -1023,7 +1146,7 @@ document.addEventListener("paste", (e) => {
 // app asks Rust for the copied file paths, then (Linux) for the copied image.
 let lastImagePaste = 0;
 document.addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
+  if (viewer.open || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
   if ((e.target as HTMLElement).closest("input, textarea, select") || state.page !== "inventory" || !state.draft || state.selection.length > 1) return;
   const pressed = Date.now();
   setTimeout(async () => {
@@ -1042,7 +1165,24 @@ document.addEventListener("keydown", (e) => {
 // element under the pointer on every platform, without converting window coordinates.
 const draggingFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 
+// Photos of the open entry are sorted by dragging one onto another. The own type tells them from files.
+const PHOTO_DRAG = "application/x-keeb-shelf-photo";
+const photoUnder = (e: DragEvent) => (e.target as Element).closest<HTMLElement>("figure[data-photo-id]");
+
+window.addEventListener("dragstart", (e) => {
+  const figure = (e.target as Element).closest?.<HTMLElement>("figure[data-photo-id]");
+  if (!figure) return;
+  e.dataTransfer!.setData(PHOTO_DRAG, figure.dataset.photoId!);
+  e.dataTransfer!.effectAllowed = "move";
+});
+window.addEventListener("dragend", () => markDrop(null));
+
 window.addEventListener("dragover", (e) => {
+  if (e.dataTransfer?.types.includes(PHOTO_DRAG)) {
+    const figure = photoUnder(e);
+    if (figure) e.preventDefault();
+    return markDrop(figure);
+  }
   if (!draggingFiles(e)) return;
   e.preventDefault(); // otherwise the webview would open the file
   const target = dropTarget(e.target as Element);
@@ -1055,6 +1195,11 @@ window.addEventListener("dragleave", (e) => {
 });
 
 window.addEventListener("drop", (e) => {
+  if (e.dataTransfer?.types.includes(PHOTO_DRAG)) {
+    e.preventDefault();
+    markDrop(null);
+    return void reorderPhoto(e.dataTransfer.getData(PHOTO_DRAG), photoUnder(e)?.dataset.photoId);
+  }
   if (!draggingFiles(e)) return;
   e.preventDefault();
   const target = dropTarget(e.target as Element);
