@@ -27,8 +27,7 @@ const state = {
   manifest: null as Manifest | null,
   loadError: "",
   kind: "boards" as Kind,
-  page: "inventory" as "inventory" | "stats",
-  view: "table" as "table" | "gallery",
+  page: "inventory" as "inventory" | "gallery" | "stats",
   search: "",
   // Filters and sort order per kind, kept while the app runs (like the macOS overview).
   queries: {} as Partial<Record<Kind, Query>>,
@@ -254,9 +253,9 @@ async function addPhotos() {
   return addPhotosTo(state.draft!.id, paths.map(fromPath));
 }
 
-// Drop target under a point: a row or card of the list, or the editor of the open entry.
+// Drop target under a point: a row of the list, a gallery card, or the editor of the open entry.
 function dropTarget(el: Element | null): { el: HTMLElement; id: string } | null {
-  if (!el || state.page !== "inventory") return null;
+  if (!el) return null;
   const row = el.closest<HTMLElement>("#items [data-id]");
   if (row) return { el: row, id: row.dataset.id! };
   const editor = el.closest<HTMLElement>(".editor");
@@ -314,18 +313,21 @@ async function reorderPhoto(id: string, targetId: string | undefined) {
 // Large view over the whole window. A modal <dialog> outside #app, so render() leaves it alone;
 // Esc and giving the focus back on close come from the browser.
 const viewer = document.getElementById("viewer") as HTMLDialogElement;
+let viewerItem: Item = {};
 let viewerIndex = 0;
 
-async function showPhoto(index: number) {
-  const photos = state.draft ? photosOf(state.draft) : [];
+async function showPhoto(index: number, item = viewerItem) {
+  const photos = photosOf(item);
   const photo = photos[index];
   if (!photo) return;
+  viewerItem = item;
   viewerIndex = index;
   const src = await photoURL(photo);
   if (viewerIndex !== index) return; // a faster key press already moved on
   viewer.innerHTML = `<header>
-      <button data-viewer="close">${t("Großansicht schließen")}</button>
-      <span role="status">${esc(t("Foto {0} von {1}", index + 1, photos.length))}</span>
+      <span><button data-viewer="close">${t("Großansicht schließen")}</button>
+        ${state.page === "gallery" ? `<button data-viewer="edit">${t("Bearbeiten")}</button>` : ""}</span>
+      <span role="status">${esc(item.name)} · ${esc(t("Foto {0} von {1}", index + 1, photos.length))}</span>
       <span><button data-viewer="-1" title="${t("Vorheriges Foto")}" aria-label="${t("Vorheriges Foto")}" ${index === 0 ? "disabled" : ""}>◀</button>
         <button data-viewer="1" title="${t("Nächstes Foto")}" aria-label="${t("Nächstes Foto")}" ${index === photos.length - 1 ? "disabled" : ""}>▶</button></span>
     </header><img src="${esc(src)}" alt="${esc(photo.name)}" />`;
@@ -334,7 +336,9 @@ async function showPhoto(index: number) {
 
 viewer.addEventListener("click", (e) => {
   const step = (e.target as HTMLElement).closest<HTMLElement>("[data-viewer]")?.dataset.viewer;
-  if (step === "close") viewer.close();
+  if (step === "close" || step === "edit") viewer.close();
+  if (step === "close") return;
+  if (step === "edit") openItem(viewerItem);
   else if (step) showPhoto(viewerIndex + Number(step));
 });
 
@@ -592,7 +596,7 @@ function renderFilters(): string {
 }
 
 function refreshList() {
-  document.getElementById("items")!.innerHTML = state.view === "table" ? renderTable() : renderGallery();
+  document.getElementById("items")!.innerHTML = state.page === "gallery" ? renderGallery() : renderTable();
   const count = document.getElementById("count");
   if (count) count.textContent = t("{0} von {1}", filtered().length, items().length);
   hydratePhotos();
@@ -609,7 +613,7 @@ function keepPosition(): () => void {
     : focused.tagName + [...focused.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join(""));
   const photoId = focused?.dataset.photoId;
   const cursor = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : [null, null];
-  const list = `${state.kind}/${state.view}`;
+  const list = `${state.kind}/${state.page}`;
   const entry = state.draft?.id;
   const listTop = list === renderedList ? document.getElementById("items")?.scrollTop ?? 0 : 0;
   const editorTop = entry === renderedEntry ? app.querySelector(".editor")?.scrollTop ?? 0 : 0;
@@ -639,6 +643,7 @@ function render() {
     <aside class="sidebar">
       <h1>Keeb Shelf</h1>
       <nav>${KIND_ORDER.map((k) => `<button class="nav ${state.page === "inventory" && k === state.kind ? "active" : ""}" data-kind="${k}">${esc(t(KINDS[k].label))}<span>${items(k).length}</span></button>`).join("")}
+        <button class="nav ${state.page === "gallery" ? "active" : ""}" data-action="gallery">${t("Galerie")}</button>
         <button class="nav ${state.page === "stats" ? "active" : ""}" data-action="stats">${t("Statistik")}</button></nav>
       <div class="sidebar-foot">
         <button data-action="import">${t("Backup importieren …")}</button>
@@ -660,24 +665,24 @@ function render() {
           : `<button data-action="check-updates" ${state.checking ? "disabled" : ""}>${state.checking ? t("Suche nach Updates …") : t("Nach Updates suchen")}</button>`}
       </div>
     </aside>
-    ${state.page === "stats" ? renderStats() : `<main class="list">
+    ${state.page === "stats" ? renderStats() : state.page === "gallery" ? renderGalleryPage() : `<main class="list">
       <header>
         <input type="search" id="search" placeholder="${t("Suchen")}" title="${t("Strg+F / ⌘F")}" value="${esc(state.search)}" />
-        <div class="segmented">
-          <button data-view="table" class="${state.view === "table" ? "active" : ""}">${t("Tabelle")}</button>
-          <button data-view="gallery" class="${state.view === "gallery" ? "active" : ""}">${t("Galerie")}</button>
-        </div>
         <button data-action="csv-export" title="${t("Liste als CSV-Datei speichern")}">${t("Export")}</button>
         <button data-action="csv-import" title="${t("Einträge aus einer CSV-Datei übernehmen")}">${t("Import")}</button>
         <button class="primary" data-action="new" title="${t("Strg+N / ⌘N")}">+ ${esc(t(KINDS[state.kind].singular))}</button>
       </header>
       ${renderFilters()}
-      ${state.undo || state.notice ? `<div class="notice" role="status">${esc(state.notice)}${state.undo ? ` <button data-action="undo" title="${t("Strg+Z / ⌘Z")}">${t("Rückgängig")}</button>` : ""}</div>` : ""}
-      <div id="items">${state.view === "table" ? renderTable() : renderGallery()}</div>
+      ${renderNotice()}
+      <div id="items">${renderTable()}</div>
     </main>
     <section class="editor">${state.selection.length > 1 ? renderBulk() : state.draft ? renderEditor() : `<p class="empty">${t("Eintrag auswählen oder neu anlegen.")}<br><small>${t("Mehrere mit Strg-/⌘- oder Umschalt-Klick wählen, um sie gemeinsam zu bearbeiten.")}</small></p>`}</section>`}`;
   restorePosition();
   hydratePhotos();
+}
+
+function renderNotice(): string {
+  return state.undo || state.notice ? `<div class="notice" role="status">${esc(state.notice)}${state.undo ? ` <button data-action="undo" title="${t("Strg+Z / ⌘Z")}">${t("Rückgängig")}</button>` : ""}</div>` : "";
 }
 
 function renderStats(): string {
@@ -728,15 +733,28 @@ function renderTable(): string {
   </tbody></table>`;
 }
 
+function renderGalleryPage(): string {
+  return `<main class="list wide">
+      <header>
+        <div class="segmented">${KIND_ORDER.map((k) => `<button data-kind="${k}" data-page="gallery" class="${k === state.kind ? "active" : ""}" aria-pressed="${k === state.kind}">${esc(t(KINDS[k].label))}</button>`).join("")}</div>
+        <input type="search" id="search" placeholder="${t("Suchen")}" title="${t("Strg+F / ⌘F")}" value="${esc(state.search)}" />
+      </header>
+      ${renderFilters()}
+      ${renderNotice()}
+      <div id="items">${renderGallery()}</div>
+    </main>`;
+}
+
 function renderGallery(): string {
   const rows = filtered();
   if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
-  return `<div class="gallery" role="listbox" aria-multiselectable="true" aria-label="${esc(t(KINDS[state.kind].label))}">${rows.map((i) => {
+  return `<div class="gallery">${rows.map((i, n) => {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
-    const sub = [i.manufacturer, i.format ?? i.profile ?? i.switchType].filter(Boolean).join(" · ");
-    return `<div class="card ${isSelected(i.id) ? "selected" : ""}" role="option" ${entryAttributes(i, rows)}>
-      ${main ? `<img data-photo="${esc(main.id)}" alt="" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
-      <strong>${esc(i.name)}</strong><small>${esc(sub)}</small></div>`;
+    const detail = i.format || i.profile || i.switchType;
+    return `<div class="card" role="button" data-id="${esc(i.id)}" tabindex="${n ? -1 : 0}" title="${main ? t("Foto groß ansehen") : t("Bearbeiten")}">
+      ${main ? `<img data-photo="${esc(main.id)}" alt="" loading="lazy" draggable="false" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
+      <strong>${esc(i.name)}</strong><small>${esc(i.manufacturer)}</small>
+      <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${esc(t("{0} Foto(s)", photosOf(i).length))}</small></div></div>`;
   }).join("")}</div>`;
 }
 
@@ -921,6 +939,7 @@ async function hydratePhotos() {
 // ---------- events ----------
 
 function openItem(item: Item | null, isNew = false) {
+  if (item) state.page = "inventory"; // the only page with an editor
   state.selection = [];
   state.copyOf = null;
   if (item) state.anchor = item.id;
@@ -1017,8 +1036,9 @@ app.addEventListener("click", async (e) => {
   if (state.busy) return;
 
   if (button?.dataset.kind) {
-    if ((state.page === "inventory" && button.dataset.kind === state.kind) || !(await confirmDiscard())) return;
-    state.page = "inventory";
+    const page = button.dataset.page === "gallery" ? "gallery" : "inventory";
+    if ((state.page === page && button.dataset.kind === state.kind) || !(await confirmDiscard())) return;
+    state.page = page;
     state.kind = button.dataset.kind as Kind;
     state.search = "";
     // Like the macOS app: filters stay per kind, a column sort ends when the kind changes.
@@ -1032,9 +1052,10 @@ app.addEventListener("click", async (e) => {
     q.column = { key, desc: q.column?.key === key ? !q.column.desc : false };
     return render();
   }
-  if (button?.dataset.view) {
-    state.view = button.dataset.view as "table" | "gallery";
-    return render();
+  if (row && state.page === "gallery") {
+    const item = items().find((i) => i.id === row.dataset.id)!;
+    const photos = photosOf(item);
+    return photos.length ? showPhoto(Math.max(0, photos.findIndex((p) => p.id === item.mainPhotoId)), item) : openItem(item);
   }
   if (row && !button && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey)) {
     return extendSelection(row.dataset.id!, (e as MouseEvent).shiftKey);
@@ -1045,7 +1066,7 @@ app.addEventListener("click", async (e) => {
     return openItem(items().find((i) => i.id === row.dataset.id) ?? null);
   }
   const photo = target.closest<HTMLElement>(".photos img");
-  if (photo) return showPhoto(photosOf(state.draft!).findIndex((p) => p.id === photo.dataset.photo));
+  if (photo) return showPhoto(photosOf(state.draft!).findIndex((p) => p.id === photo.dataset.photo), state.draft!);
   switch (button?.dataset.action) {
     case "reload": return load();
     case "reset-filters": {
@@ -1054,9 +1075,10 @@ app.addEventListener("click", async (e) => {
       state.search = "";
       return render();
     }
+    case "gallery":
     case "stats":
-      if (state.page === "stats" || !(await confirmDiscard())) return;
-      state.page = "stats";
+      if (state.page === button.dataset.action || !(await confirmDiscard())) return;
+      state.page = button.dataset.action;
       state.draft = null;
       state.selection = [];
       state.dirty = false;
@@ -1124,7 +1146,7 @@ app.addEventListener("keydown", (e) => {
 
 // Ctrl/Cmd+S saves, +N starts a new entry, +F goes to the search field.
 document.addEventListener("keydown", async (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !state.manifest || state.page !== "inventory" || document.querySelector("dialog[open]")) return;
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !state.manifest || state.page === "stats" || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
   if (!["s", "n", "f"].includes(key)) return;
   e.preventDefault();

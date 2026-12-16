@@ -45,18 +45,24 @@ th button:focus-visible { outline-offset: -2px; }
 .segmented { display: flex; }
 .segmented button { border-radius: 0; }
 .segmented button:first-child { border-radius: 6px 0 0 6px; }
-.segmented button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.segmented button:last-child { border-radius: 0 6px 6px 0; }
+.segmented button + button { border-left: 0; }
 .segmented .active { background: var(--sel); }
 table { width: 100%; border-collapse: collapse; }
 th { position: sticky; top: 0; background: var(--bg); text-align: left; font-weight: 600; }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 tr[data-id] { cursor: pointer; }
-tr.selected, .card.selected { background: var(--sel); }
-.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 12px; }
+tr.selected { background: var(--sel); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; padding: 18px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
 .card img, .noimg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--bg); }
 .noimg { display: grid; place-items: center; color: var(--muted); }
+.card strong, .card small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card small { color: var(--muted); }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.card-foot small { margin-left: auto; }
+.tag { background: var(--sel); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+.list.wide { grid-column: 2 / -1; border-right: 0; }
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 
 .editor { overflow: auto; padding: 12px 16px 32px; }
