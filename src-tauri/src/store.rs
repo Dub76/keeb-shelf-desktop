@@ -199,10 +199,11 @@ pub fn add_photo_data(root: &Path, data: &[u8], name: &str, owner_type: &str, ow
     if data.len() as u64 > MAX_PHOTO_BYTES {
         return Err("Das Foto überschreitet 30 MiB.".into());
     }
-    let (mime, ext) = sniff_image(&data).ok_or("Kein unterstütztes Bild (JPEG, PNG, WebP, GIF).")?;
+    let (mime, ext) = sniff_image(&data).ok_or("Kein unterstütztes Bild (JPEG, PNG, WebP, GIF, HEIC).")?;
     if mime == "image/heic" {
-        // Windows/Linux webviews cannot display HEIC.
-        return Err("HEIC-Fotos bitte vorher in JPEG umwandeln.".into());
+        let jpeg = crate::heic::to_jpeg(data).map_err(|e| format!("Das HEIC-Foto konnte nicht umgewandelt werden: {e}"))?;
+        // Runs through the size check, GPS removal and storing below.
+        return add_photo_data(root, &jpeg, name, owner_type, owner_id);
     }
     let id = uuid::Uuid::new_v4().to_string();
     fs::create_dir_all(photos_dir(root)).map_err(|e| e.to_string())?;
@@ -535,6 +536,25 @@ mod tests {
         let src = root.path().join("x.txt");
         fs::write(&src, b"hello").unwrap();
         assert!(add_photo(root.path(), &src, "board", "b1").is_err());
+    }
+
+    /// testdata/rotated-gps.heic: 96x64 as stored, EXIF orientation 6 and GPS, made with sips and exiftool.
+    #[test]
+    fn heic_becomes_upright_jpeg_without_gps() {
+        let root = tempfile::tempdir().unwrap();
+        let rec = add_photo_data(root.path(), include_bytes!("testdata/rotated-gps.heic"), "IMG_1.HEIC", "board", "b1").unwrap();
+        assert_eq!(rec["type"], "image/jpeg");
+        let jpeg = fs::read(root.path().join("Current").join(rec["file"].as_str().unwrap())).unwrap();
+        assert_eq!(sniff_image(&jpeg), Some(("image/jpeg", "jpg")));
+        let sof = jpeg.windows(4).position(|w| w == [0xFF, 0xC0, 0, 17]).unwrap();
+        assert_eq!(&jpeg[sof + 5..sof + 9], &[0, 96, 0, 64], "height and width after rotation");
+        let has = |needle: &[u8]| jpeg.windows(needle.len()).any(|w| w == needle);
+        assert!(has(b"Exif\0\0") && has(b"TestCam") && has(b"ICC_PROFILE\0"));
+        assert!(!has(&[0x88, 0x25]) && !has(&[0x25, 0x88]), "no GPS pointer");
+
+        let err = add_photo_data(root.path(), b"\0\0\0\x18ftypheic broken", "x.heic", "board", "b1").unwrap_err();
+        assert!(err.starts_with("Das HEIC-Foto konnte nicht umgewandelt werden: "));
+        assert_eq!(fs::read_dir(photos_dir(root.path())).unwrap().count(), 1, "nothing stored for a broken file");
     }
 
     /// Run with KM_REAL_BACKUP=<zip from the macOS app> cargo test -- --ignored

@@ -81,7 +81,7 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
     case "artisanSets":
       return [
         s(i.name), s(i.manufacturer), s(i.profile), s(i.material), statusLabel(i.status),
-        (kind === "keycapSets" ? i.kits : i.tags ?? []).join(", "), name("boards", i.mountedBoardId),
+        ((kind === "keycapSets" ? i.kits : i.tags) ?? []).join(", "), name("boards", i.mountedBoardId),
         s(i.sourceShop), { url: s(i.sourceUrl) }, s(i.notes), photos, date(i.updatedAt),
       ];
     case "switchSets": {
@@ -116,6 +116,10 @@ export function buildReport(m: Manifest, kinds: Kind[] = KIND_ORDER, createdAt =
     })),
   }));
   return { createdAt, appVersion, sections };
+}
+
+function scopeLabel(r: Report): string {
+  return r.sections.length === KIND_ORDER.length ? t("Alle Bereiche") : r.sections.map((sec) => sec.title).join(", ");
 }
 
 export function reportFileName(ext: "xlsx" | "pdf", d = new Date()): string {
@@ -177,7 +181,7 @@ function summarySheet(r: Report): string {
     row(2, [str("A2", t("Übersicht des exportierten Bestands"), 2)]),
     row(4, [str("A4", t("Erstellt"), 3), str("B4", dateTime(r.createdAt), 4)]),
     row(5, [str("A5", "App-Version", 3), str("B5", r.appVersion, 5)]),
-    row(6, [str("A6", t("Umfang"), 3), str("B6", r.sections.length === 1 ? r.sections[0].title : t("Alle Bereiche"), 4)]),
+    row(6, [str("A6", t("Umfang"), 3), str("B6", scopeLabel(r), 4)]),
     row(8, [str("A8", t("Bereich"), 3), str("B8", t("Einträge"), 3)]),
     ...r.sections.map((sec, i) => row(9 + i, [str(`A${9 + i}`, sec.title, i % 2 ? 5 : 4), numCell(`B${9 + i}`, sec.rows.length, 8)])),
     row(10 + r.sections.length, [str(`A${10 + r.sections.length}`, t("Gesamt"), 3), numCell(`B${10 + r.sections.length}`, total, 3)]),
@@ -285,7 +289,7 @@ export function printHtml(r: Report, photoSrc: (photoId: string) => string | und
   let images = 0;
   const cover = `<section class="cover"><header><h1>Keeb Shelf</h1><p>${t("Bestandsbericht")}</p></header>
     <dl><dt>${t("Erstellt")}</dt><dd>${xmlEscape(dateTime(r.createdAt))}</dd><dt>App-Version</dt><dd>${xmlEscape(r.appVersion)}</dd>
-    <dt>${t("Umfang")}</dt><dd>${r.sections.length === 1 ? xmlEscape(r.sections[0].title) : t("Alle Bereiche")}</dd></dl>
+    <dt>${t("Umfang")}</dt><dd>${xmlEscape(scopeLabel(r))}</dd></dl>
     <p class="total">${t("{0} Einträge", total)}</p>
     <ul>${r.sections.map((sec) => `<li>${xmlEscape(sec.title)}: ${sec.rows.length}</li>`).join("")}</ul></section>`;
   const sections = r.sections.map((sec) => {

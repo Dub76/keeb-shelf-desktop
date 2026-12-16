@@ -61,3 +61,16 @@ test("print html shows pdf columns and photos", () => {
   assert.ok(html.includes('<img src="asset://p1.jpg"'));
   assert.equal((html.match(/<th/g) ?? []).length, 1 + 6, "photo + six pdf columns");
 });
+
+test("a report with some sections names them and holds only their sheets", () => {
+  const r = buildReport(manifest(), ["boards", "switchSets"], 0, "0.1.0");
+  const entries = new Map(xlsxEntries(r));
+  assert.ok(entries.has("xl/worksheets/sheet3.xml") && !entries.has("xl/worksheets/sheet4.xml"));
+  assert.ok(entries.get("xl/worksheets/sheet1.xml")!.includes("Keyboards, Switches"));
+  assert.ok(printHtml(r, () => undefined).includes("<dd>Keyboards, Switches</dd>"));
+  assert.ok(printHtml(buildReport(manifest()), () => undefined).includes("<dd>Alle Bereiche</dd>"));
+});
+
+test("keycap sets from older backups without kits do not stop the report", () => {
+  assert.equal(buildReport({ ...manifest(), keycapSets: [{ id: "k1", name: "GMK" }] }, ["keycapSets"]).sections[0].rows.length, 1);
+});

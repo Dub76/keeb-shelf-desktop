@@ -60,8 +60,8 @@ tr.selected, .card.selected { background: var(--sel); }
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 
 .editor { overflow: auto; padding: 12px 16px 32px; }
-.editor header { display: flex; justify-content: space-between; align-items: center; gap: 8px; position: sticky; top: -12px; background: var(--bg); padding: 8px 0; z-index: 1; }
-.editor h2 { font-size: 17px; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.editor header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; top: -12px; background: var(--bg); padding: 8px 0; z-index: 1; }
+.editor h2 { font-size: 17px; margin: 0; flex: 1 0 100%; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 6px; flex-shrink: 0; }
 .hint { color: var(--muted); margin: 0 0 6px; }
 .bulk { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; align-items: center; margin: 8px 0; }
@@ -96,6 +96,12 @@ legend { color: var(--muted); font-size: 12px; }
 .bar-row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .bar { height: 8px; background: var(--bg); border-radius: 4px; }
 .bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+
+#report-scope { width: 320px; padding: 20px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+#report-scope::backdrop { background: rgb(0 0 0 / .4); }
+#report-scope h2 { font-size: 17px; margin: 0 0 12px; }
+#report-scope form { display: flex; flex-direction: column; gap: 8px; }
+#report-scope .actions { justify-content: flex-end; margin-top: 8px; }
 
 #viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 12px; border: 0; background: #000; color: #fff; }
 #viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
