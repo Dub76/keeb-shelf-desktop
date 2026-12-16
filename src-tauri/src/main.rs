@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod gps;
+mod heic;
 #[cfg(target_os = "linux")]
 mod linux_clipboard;
 mod store;
