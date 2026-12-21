@@ -6,8 +6,14 @@ use jpeg_encoder::{ColorType, Encoder};
 // Same quality as the HEIC conversion in the macOS backup export.
 const JPEG_QUALITY: u8 = 92;
 const ORIENTATION: u16 = 0x0112;
+// Checked before decoding: running out of memory would close the app. Phones take up to 50 MP by default.
+const MAX_PIXELS: usize = 100_000_000;
 
 pub fn to_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
+    let info = heic_decoder::probe(data).map_err(|e| e.to_string())?;
+    if info.coded_width.saturating_mul(info.coded_height) > MAX_PIXELS {
+        return Err("mehr als 100 Megapixel".into());
+    }
     let image = heic_decoder::decode(data).map_err(|e| e.to_string())?;
     let rgb = image.to_rgb8().map_err(|e| e.to_string())?;
     let size = |n: usize| u16::try_from(n).map_err(|e| e.to_string());
@@ -65,6 +71,19 @@ mod tests {
             let mut t = bad.to_vec();
             reset_orientation(&mut t);
             assert_eq!(t, bad);
+        }
+    }
+
+    /// Damaged files may fail or decode to garbage. A panic in the decoder is caught by the commands.
+    #[test]
+    fn damaged_heic_never_aborts() {
+        let photo = include_bytes!("testdata/rotated-gps.heic");
+        for i in (0..photo.len()).step_by(3) {
+            let mut damaged = photo.to_vec();
+            damaged[i] ^= 0xFF;
+            for data in [&photo[..i], &damaged[..]] {
+                let _ = std::panic::catch_unwind(|| to_jpeg(data));
+            }
         }
     }
 

@@ -139,7 +139,7 @@ fn webp(d: &[u8]) -> Vec<u8> {
         match &chunk[0..4] {
             b"EXIF" => {
                 let mut c = chunk.to_vec();
-                let start = if c[8..].starts_with(b"Exif\0\0") { 14 } else { 8 };
+                let start = if c[8..8 + len].starts_with(b"Exif\0\0") { 14 } else { 8 };
                 if strip_tiff(&mut c[start..8 + len]) {
                     out.extend(c);
                 } else {
@@ -244,6 +244,32 @@ mod tests {
         assert_eq!(out[20], 0x08, "XMP flag cleared, EXIF flag kept");
         assert_eq!(u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize, out.len() - 8);
         assert!(out.windows(7).any(|w| w == b"pixels!"));
+    }
+
+    /// The padding byte must not count as part of the "Exif\0\0" prefix.
+    #[test]
+    fn webp_with_cut_off_exif_does_not_panic() {
+        let webp = b"RIFF\x12\0\0\0WEBPEXIF\x05\0\0\0Exif\0\0".to_vec();
+        assert!(!strip_gps(&webp).windows(4).any(|w| w == b"EXIF"));
+    }
+
+    /// Damaged photos: every cut and every changed byte must be handled without a panic.
+    #[test]
+    fn damaged_photos_do_not_panic() {
+        let exif = [b"Exif\0\0".to_vec(), tiff()].concat();
+        let jpg = [vec![0xFF, 0xD8, 0xFF, 0xE1], ((exif.len() + 2) as u16).to_be_bytes().to_vec(), exif.clone(), vec![0xFF, 0xD9]].concat();
+        let png = [b"\x89PNG\r\n\x1a\n".to_vec(), (tiff().len() as u32).to_be_bytes().to_vec(), b"eXIf".to_vec(), tiff(), vec![0; 4]].concat();
+        let webp = [b"RIFF\0\0\0\0WEBPEXIF".to_vec(), (exif.len() as u32).to_le_bytes().to_vec(), exif].concat();
+        for photo in [jpg, png, webp] {
+            for i in 0..photo.len() {
+                strip_gps(&photo[..i]);
+                for value in [0, 1, 0x7F, 0xFF] {
+                    let mut damaged = photo.clone();
+                    damaged[i] = value;
+                    strip_gps(&damaged);
+                }
+            }
+        }
     }
 
     #[test]

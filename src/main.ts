@@ -16,6 +16,7 @@ import { dateTime, language, money, setLanguage, shortDate, t, translateError } 
 function errText(e: unknown): string {
   return translateError(e instanceof Error ? e.message : String(e));
 }
+import { clearPreviews, showPreviews } from "./thumbs.ts";
 import { checkDue, checkForUpdate, type Update } from "./update.ts";
 
 type Item = Record<string, any>;
@@ -89,6 +90,7 @@ async function load() {
     state.version ||= await getVersion();
     state.manifest = normalize(await invoke<Manifest>("load"));
     setLanguage(state.manifest.meta?.language);
+    clearPreviews();
     // A reload (backup import) replaces everything; held photo files went with the old data.
     state.undo = null;
     state.notice = "";
@@ -149,7 +151,10 @@ async function saveDraft() {
   draft.name = draft.name.trim();
   draft.updatedAt = Date.now();
   const next: Manifest = structuredClone(state.manifest!);
-  if (state.isNew && state.copyOf) await copyPhotos(state.copyOf, draft, next);
+  if (state.isNew && state.copyOf) {
+    state.busy = true; // no second save while the photos are copied
+    try { await copyPhotos(state.copyOf, draft, next); } finally { state.busy = false; }
+  }
   next[state.kind] ??= [];
   const list = next[state.kind] as Item[];
   const index = list.findIndex((i) => i.id === draft.id);
@@ -231,13 +236,21 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[]) {
   if (!items().some((i) => i.id === ownerId)) return;
   const next: Manifest = structuredClone(state.manifest!);
   let added = 0;
-  for (const source of sources) {
-    try {
-      next.photos.push(await source.add(KINDS[state.kind].ownerType, ownerId));
-      added++;
-    } catch (e) {
-      await message(`${source.label}: ${errText(e)}`, { title: t("Foto nicht übernommen"), kind: "error" });
+  // Photos are converted off the main thread; nothing else may save until they are in the manifest.
+  state.busy = true;
+  document.body.classList.add("working");
+  try {
+    for (const source of sources) {
+      try {
+        next.photos.push(await source.add(KINDS[state.kind].ownerType, ownerId));
+        added++;
+      } catch (e) {
+        await message(`${source.label}: ${errText(e)}`, { title: t("Foto nicht übernommen"), kind: "error" });
+      }
     }
+  } finally {
+    state.busy = false;
+    document.body.classList.remove("working");
   }
   if (added && (await persist(next))) {
     syncDraftPhotos();
@@ -752,7 +765,7 @@ function renderGallery(): string {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
     const detail = i.format || i.profile || i.switchType;
     return `<div class="card" role="button" data-id="${esc(i.id)}" tabindex="${n ? -1 : 0}" title="${main ? t("Foto groß ansehen") : t("Bearbeiten")}">
-      ${main ? `<img data-photo="${esc(main.id)}" alt="" loading="lazy" draggable="false" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
+      ${main ? `<img data-thumb="${esc(main.id)}" alt="" draggable="false" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
       <strong>${esc(i.name)}</strong><small>${esc(i.manufacturer)}</small>
       <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${esc(t("{0} Foto(s)", photosOf(i).length))}</small></div></div>`;
   }).join("")}</div>`;
@@ -930,6 +943,10 @@ async function extendSelection(id: string, range: boolean) {
 }
 
 async function hydratePhotos() {
+  showPreviews(app, async (id) => {
+    const photo = state.manifest?.photos.find((p) => p.id === id);
+    return photo ? photoURL(photo) : null;
+  });
   for (const img of app.querySelectorAll<HTMLImageElement>("img[data-photo]")) {
     const photo = state.manifest!.photos.find((p) => p.id === img.dataset.photo);
     if (photo) img.src = await photoURL(photo);
@@ -1015,7 +1032,7 @@ app.addEventListener("change", (e) => {
     if (el.checked) app.querySelector<HTMLElement>(`[data-bulk="${key}"]`)?.focus();
     return;
   }
-  if (el.id === "language") return void changeLanguage(el.value);
+  if (el.id === "language") return state.busy ? render() : void changeLanguage(el.value);
   if (el.dataset.filter || el.id === "sort") {
     const q = (state.queries[state.kind] ??= emptyQuery());
     if (el.dataset.filter) q.filters[el.dataset.filter] = el.value;
