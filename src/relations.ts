@@ -19,6 +19,18 @@ function setOrDelete(obj: Item, key: string, value: unknown) {
   else obj[key] = value;
 }
 
+// Clears the import warnings of a switch set and keeps their wording in its notes, like the macOS app.
+export function clearImportWarnings(m: Manifest, id: string, title: string, now = Date.now()): Manifest {
+  const next = structuredClone(m);
+  const item = next.switchSets.find((s) => s.id === id);
+  if (!item?.importWarnings?.length) return next;
+  const log = [title, ...item.importWarnings.map((w: string) => `- ${w}`)].join("\n");
+  item.notes = item.notes ? `${item.notes}\n\n${log}` : log;
+  item.importWarnings = [];
+  item.updatedAt = now;
+  return next;
+}
+
 export function normalize(m: Manifest): Manifest {
   const boardIds = new Set(m.boards.map((b) => b.id));
   const keycaps = new Map(m.keycapSets.map((k) => [k.id, k]));

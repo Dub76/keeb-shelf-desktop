@@ -5,7 +5,7 @@ const WIDTH = 500; // twice the smallest card width, for high-density screens
 const HEIGHT = 375; // 4:3 like .card img
 
 const previews = new Map<string, string>(); // photo id to blob URL
-let observer: IntersectionObserver | undefined;
+const observers = new WeakMap<HTMLElement, IntersectionObserver>(); // one per list or dialog
 let queue: Promise<void> = Promise.resolve(); // one original at a time keeps memory use low
 
 async function makePreview(src: string, background: string): Promise<string> {
@@ -30,8 +30,8 @@ async function makePreview(src: string, background: string): Promise<string> {
 
 // Fills every <img data-thumb="photo id">. If a preview cannot be made, the original is shown.
 export function showPreviews(root: HTMLElement, source: (photoId: string) => Promise<string | null>) {
-  observer?.disconnect();
-  observer = new IntersectionObserver((entries, self) => {
+  observers.get(root)?.disconnect();
+  const observer = new IntersectionObserver((entries, self) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const img = entry.target as HTMLImageElement;
@@ -50,6 +50,7 @@ export function showPreviews(root: HTMLElement, source: (photoId: string) => Pro
       }).catch(() => {});
     }
   }, { rootMargin: "400px" });
+  observers.set(root, observer);
   for (const img of root.querySelectorAll<HTMLImageElement>("img[data-thumb]")) {
     const ready = previews.get(img.dataset.thumb!);
     if (ready) img.src = ready;

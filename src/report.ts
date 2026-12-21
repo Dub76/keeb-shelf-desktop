@@ -3,7 +3,7 @@
 
 import { KINDS, KIND_ORDER, type Kind } from "./fields.ts";
 import { availableSwitches, type Manifest } from "./relations.ts";
-import { dateTime, locale, money, t } from "./i18n.ts";
+import { dateTime, locale, money, shortDate, t } from "./i18n.ts";
 
 type Item = Record<string, any>;
 export type Value = string | number | { date: number } | { url: string };
@@ -116,6 +116,19 @@ export function buildReport(m: Manifest, kinds: Kind[] = KIND_ORDER, createdAt =
     })),
   }));
   return { createdAt, appVersion, sections };
+}
+
+export interface Detail { label: string; value: string }
+
+// Filled-in values of one entry for the detail view. Name, notes, source link and photos have their own place there.
+export function details(kind: Kind, i: Item, m: Manifest): Detail[] {
+  const row = values(kind, i, m);
+  return COLUMNS[kind].flatMap((c, n) => {
+    if (["Name", "Notizen", "Quell-URL", "Fotos"].includes(c.title)) return [];
+    const v = row[n];
+    const value = typeof v === "object" ? ("date" in v ? (c.title === "Geändert" ? dateTime(v.date) : shortDate(v.date)) : v.url) : String(v);
+    return value ? [{ label: t(c.title), value }] : [];
+  });
 }
 
 function scopeLabel(r: Report): string {
