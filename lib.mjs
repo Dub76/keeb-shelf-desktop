@@ -26,8 +26,14 @@ export const manifest = (boards) => ({ schemaVersion: 6, format: "keyboard-manag
 export const stored = () => JSON.parse(readFileSync(join(DATA, "Current", "manifest.json"), "utf8"));
 // Starts the installed app and connects to its page.
 export async function start() {
+  launch();
+  return connect();
+}
+export function launch() {
   const child = spawn(exe(), [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222 --remote-allow-origins=*" }, detached: true, stdio: "ignore" });
   child.unref();
+}
+export async function connect() {
   let page;
   for (let i = 0; i < 60 && !page; i++) { await wait(1000); page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
   if (!page) { console.log(ps(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine`)); shot("no-page"); throw new Error("page not reachable; windows:\n" + ps("Windows-List")); }

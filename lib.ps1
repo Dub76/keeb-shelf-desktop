@@ -32,3 +32,27 @@ function Shot([string]$Path) {
 function Windows-List { [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ProcessId) [$($_.Current.ClassName)] $($_.Current.Name)" } }
 
 function Setup-Processes { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'uninstall|Un_|Keeb|msiexec' -and $_.Name -notmatch 'pwsh|node|msedge' } | ForEach-Object { "[proc $($_.ProcessId)] $($_.CommandLine)" } }
+
+function Accept-License {
+  $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ClassName -ne 'MsiDialogCloseClass') { continue }
+    foreach ($b in $w.FindAll('Descendants', $c)) {
+      if ($b.Current.Name -notlike 'I accept*') { continue }
+      $p = $b.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+      if ($p.Current.ToggleState -eq 'Off') { $p.Toggle() }
+    }
+  }
+}
+# Clicks with the real mouse in the middle of a button.
+function Mouse-Click([string]$Name) {
+  Add-Type -Name M -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'
+  $n = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Name)
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ClassName -ne '#32770') { continue }
+    $b = $w.FindFirst('Descendants', $n); if (-not $b) { continue }
+    $r = $b.Current.BoundingRectangle
+    [void][N.M]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 200
+    [N.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [N.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); return $Name
+  }
+}

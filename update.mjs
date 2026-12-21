@@ -25,6 +25,7 @@ try {
   const names = ["Uninstall", "Next >", "Next", "Install", "Finish", "Close", "I Agree", "Yes", "OK", "Weiter >", "Weiter", "Fertig stellen", "Fertigstellen"];
   const clicked = [];
   for (let i = 0; i < 12; i++) {
+    if (kind === "msi") ps("Accept-License");
     const c = click(names, 12); if (!c) break;
     clicked.push(c); await wait(2500); shot("step"); console.log(`after ${c}:\n` + ps("Windows-List; Setup-Processes"));
     if (/Finish|Fertig/.test(c)) break;

@@ -7,9 +7,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: update-nsis, run: 50879584253, script: "update.mjs nsis", kind: nsis }
-          - { name: update-msi, run: 50879584253, script: "update.mjs msi", kind: msi }
-          - { name: folder, run: 50883699084, script: folder.mjs, kind: nsis }
+          - { name: update-inplace, run: 50887987669, script: inplace.mjs, kind: nsis }
+          - { name: update-msi, run: 50887987669, script: "update.mjs msi", kind: msi }
+          - { name: wizard, run: 50887987669, script: wizard.mjs, kind: nsis }
+          - { name: photos, run: 50887986929, script: photos.mjs, kind: nsis }
+          - { name: folder, run: 50887986929, script: folder.mjs, kind: nsis }
+          - { name: window, run: 50887986929, script: window.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
