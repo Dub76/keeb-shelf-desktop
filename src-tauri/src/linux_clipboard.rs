@@ -1,4 +1,4 @@
-//! Reads the clipboard through GTK. WebKitGTK hands the paste event neither image data nor the
+//! Uses the clipboard through GTK. WebKitGTK hands the paste event neither image data nor the
 //! file list of a file manager's copy, so Ctrl+V asks Rust instead, as on Windows.
 
 use std::sync::mpsc;
@@ -29,4 +29,8 @@ pub fn files(app: &AppHandle) -> Vec<String> {
 /// A copied image (screenshot, browser "Copy image") as PNG.
 pub fn image_png(app: &AppHandle) -> Option<Vec<u8>> {
     on_gtk(app, |c| c.wait_for_image().and_then(|p| p.save_to_bufferv("png", &[]).ok())).flatten()
+}
+
+pub fn set_text(app: &AppHandle, text: String) -> Option<()> {
+    on_gtk(app, move |c| c.set_text(&text))
 }

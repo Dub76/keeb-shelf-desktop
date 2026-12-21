@@ -2,14 +2,16 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
+import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { Menu } from "@tauri-apps/api/menu";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { duplicateItem, KINDS, KIND_ORDER, newItem, type Field, type Kind } from "./fields.ts";
 import { statistics, type Bucket } from "./stats.ts";
 import { csvFileName, exportCsv, previewCsv } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
-import { buildReport, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
-import { availableSwitches, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
+import { buildReport, details, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
+import { availableSwitches, clearImportWarnings, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
 import { emptyQuery, FILTERS, filterValues, activeFilters, query, sorts, type Query, type Sort } from "./query.ts";
 import { dateTime, language, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 
@@ -47,7 +49,7 @@ const state = {
   anchor: "",
   bulk: { enabled: new Set<string>(), values: {} as Record<string, string> },
   photosDir: "",
-  backup: { latest: null as number | null, dir: "", error: null as string | null, mirror: null as string | null, mirrorError: null as string | null },
+  backup: { entries: [] as { createdAt: number; path: string }[], automatic: true, dir: "", error: null as string | null, mirror: null as string | null, mirrorError: null as string | null },
   version: "",
   update: null as Update | null,
   checking: false,
@@ -189,29 +191,36 @@ async function copyPhotos(source: Item, draft: Item, next: Manifest) {
 }
 
 async function duplicateDraft() {
-  const source = state.draft;
-  if (!source || state.isNew || state.selection.length > 1 || !(await confirmDiscard())) return;
-  const saved = items().find((i) => i.id === source.id) ?? source;
+  if (state.draft && !state.isNew && state.selection.length < 2) await duplicateEntry(state.draft.id);
+}
+
+async function duplicateEntry(id: string) {
+  if (!(await confirmDiscard())) return;
+  const saved = items().find((i) => i.id === id);
+  if (!saved) return;
   openItem(duplicateItem(saved, t("{0} (Kopie)", String(saved.name ?? "").trim())), true);
   state.copyOf = saved;
   render();
 }
 
-async function deleteDraft() {
-  const draft = state.draft!;
+// Deletes a saved entry: the open one or one from the context menu or detail view.
+async function deleteEntry(draft: Item): Promise<boolean> {
   const label = draft.name || t(KINDS[state.kind].singular);
-  if (!(await ask(t("„{0}“ löschen? Rückgängig machen geht bis zur nächsten Änderung.", label), { title: "Keeb Shelf", kind: "warning", okLabel: t("Löschen"), cancelLabel: t("Abbrechen") }))) return;
+  if (!(await ask(t("„{0}“ löschen? Rückgängig machen geht bis zur nächsten Änderung.", label), { title: "Keeb Shelf", kind: "warning", okLabel: t("Löschen"), cancelLabel: t("Abbrechen") }))) return false;
   const next: Manifest = structuredClone(state.manifest!);
   next[state.kind] = (next[state.kind] as Item[]).filter((i) => i.id !== draft.id);
   const removedPhotos = state.manifest!.photos.filter((p) => (draft.photoIds ?? []).includes(p.id));
   if (state.kind === "boards") {
     for (const s of next.switchSets) s.installations = (s.installations ?? []).filter((i: Item) => i.boardId !== draft.id);
   }
-  if (await persist(next, { done: t("„{0}“ wurde gelöscht.", label), undone: t("„{0}“ wurde wiederhergestellt.", label), photos: removedPhotos })) {
+  const deleted = await persist(next, { done: t("„{0}“ wurde gelöscht.", label), undone: t("„{0}“ wurde wiederhergestellt.", label), photos: removedPhotos });
+  if (deleted && state.draft?.id === draft.id) {
     state.draft = null;
     state.dirty = false;
   }
+  if (deleted) state.selection = [];
   render();
+  return deleted;
 }
 
 // ---------- photos ----------
@@ -290,6 +299,7 @@ async function setBackupMirror(choose: boolean) {
     await message(errText(e), { title: "Keeb Shelf", kind: "error" });
   }
   render();
+  renderBackups();
 }
 
 async function removePhoto(id: string) {
@@ -351,8 +361,147 @@ viewer.addEventListener("click", (e) => {
   const step = (e.target as HTMLElement).closest<HTMLElement>("[data-viewer]")?.dataset.viewer;
   if (step === "close" || step === "edit") viewer.close();
   if (step === "close") return;
-  if (step === "edit") openItem(viewerItem);
+  if (step === "edit") {
+    detailDialog.close();
+    openItem(viewerItem);
+  }
   else if (step) showPhoto(viewerIndex + Number(step));
+});
+
+// Read-only view of an entry with its photos, relations and import notes, like the macOS app.
+const detailDialog = document.getElementById("details") as HTMLDialogElement;
+let detailId = "";
+let detailPhoto = 0;
+
+function showDetails(id: string) {
+  detailId = id;
+  const item = items().find((i) => i.id === id);
+  if (!item) return;
+  detailPhoto = Math.max(0, photosOf(item).findIndex((p) => p.id === item.mainPhotoId));
+  if (!detailDialog.open) detailDialog.showModal();
+  renderDetails();
+}
+
+function stepDetails(step: number) {
+  const list = filtered();
+  const index = list.findIndex((i) => i.id === detailId);
+  if (index >= 0 && list.length > 1) showDetails(list[(index + step + list.length) % list.length].id);
+}
+
+async function renderDetails() {
+  const item = items().find((i) => i.id === detailId);
+  if (!item) return detailDialog.close();
+  const list = filtered();
+  const index = list.findIndex((i) => i.id === item.id);
+  const photos = photosOf(item);
+  const photo = photos[detailPhoto];
+  const external = (item.externalImageUrls ?? []).length;
+  const notes = String((state.kind === "boards" ? item.remark : item.notes) ?? "");
+  const warnings: string[] = state.kind === "switchSets" ? item.importWarnings ?? [] : [];
+  const pcbs = state.kind === "boards" ? items("pcbs").filter((p) => p.mountedBoardId === item.id).map((p) => p.name).join(", ") : "";
+  const rows = [...details(state.kind, item, state.manifest!), ...(pcbs ? [{ label: t("PCB-Eintrag"), value: pcbs }] : []),
+    { label: t("Fotos"), value: String(photos.length) }, ...(external ? [{ label: t("Externe Importbilder"), value: String(external) }] : [])];
+  const focused = (detailDialog.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.detail) || "close";
+  const steps = index >= 0 && list.length > 1 ? "" : "disabled";
+  detailDialog.innerHTML = `<header>
+      <span><button data-detail="-1" title="${t("Vorheriger Eintrag")}" aria-label="${t("Vorheriger Eintrag")}" ${steps}>◀</button>
+        <button data-detail="1" title="${t("Nächster Eintrag")}" aria-label="${t("Nächster Eintrag")}" ${steps}>▶</button>
+        <span role="status">${index >= 0 ? esc(t("{0} von {1}", index + 1, list.length)) : ""}</span></span>
+      <span><button data-detail="edit">${t("Bearbeiten")}</button> <button class="danger" data-detail="delete">${t("Löschen")}</button>
+        <button data-detail="close">${t("Schließen")}</button></span></header>
+    <div class="detail-photos">
+      ${photo ? `<button data-detail="large" title="${t("Foto groß ansehen")}"><img alt="${esc(photo.name)}" /></button>` : `<div class="noimg">${t("Kein Foto")}</div>`}
+      ${photos.length > 1 ? `<div class="strip">${photos.map((p, n) => `<button data-detail="photo-${n}" aria-pressed="${n === detailPhoto}" aria-label="${esc(t("Foto {0} von {1}", n + 1, photos.length))}"><img data-thumb="${esc(p.id)}" alt="" /></button>`).join("")}</div>` : ""}
+    </div>
+    <div class="detail-text">
+      <small>${esc(t(KINDS[state.kind].singular))}</small><h2 id="details-title">${esc(item.name)}</h2>
+      <dl>${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>
+      ${notes ? `<h3>${t("Notizen")}</h3><p class="notes">${esc(notes)}</p>` : ""}
+      ${warnings.length ? `<h3>${t("Importhinweise")}</h3><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul><button data-detail="clear-warnings">${t("Hinweise entfernen …")}</button>` : ""}
+      ${/^https:\/\/[^\s]+$/i.test(item.sourceUrl ?? "") ? `<p><button data-detail="source" title="${esc(item.sourceUrl)}">${t("Quelle im Browser öffnen")}</button></p>` : ""}
+    </div>`;
+  (detailDialog.querySelector<HTMLElement>(`[data-detail="${focused}"]:not(:disabled)`) ?? detailDialog.querySelector<HTMLElement>('[data-detail="close"]'))?.focus();
+  showPreviews(detailDialog, previewSource);
+  const img = detailDialog.querySelector<HTMLImageElement>('[data-detail="large"] img');
+  if (photo && img) img.src = await photoURL(photo);
+}
+
+async function removeImportWarnings(item: Item) {
+  if (state.dirty) return message(t("Bitte zuerst speichern oder verwerfen."), { title: "Keeb Shelf" });
+  if (!(await ask(t("Die Hinweise verschwinden aus der Anzeige. Ihr Wortlaut wird mit Datum in den Notizen des Eintrags festgehalten."),
+    { title: t("Importhinweise entfernen?"), okLabel: t("Entfernen"), cancelLabel: t("Abbrechen") }))) return;
+  const next = clearImportWarnings(state.manifest!, item.id, t("Importhinweise am {0} entfernt:", shortDate(Date.now())));
+  // The open draft is a copy; without this, saving it later would bring the old notes back.
+  if ((await persist(next)) && state.draft?.id === item.id) state.draft = structuredClone(items().find((i) => i.id === item.id)!);
+  render();
+  renderDetails();
+}
+
+async function editEntry(id: string) {
+  if (state.draft?.id !== id || state.page !== "inventory") {
+    if (!(await confirmDiscard())) return;
+    openItem(items().find((i) => i.id === id) ?? null);
+  }
+  detailDialog.close();
+}
+
+detailDialog.addEventListener("click", async (e) => {
+  const action = (e.target as HTMLElement).closest<HTMLElement>("[data-detail]")?.dataset.detail;
+  const item = items().find((i) => i.id === detailId);
+  if (action === "close") return detailDialog.close();
+  if (!action || !item || state.busy) return;
+  if (action === "1" || action === "-1") return stepDetails(Number(action));
+  if (action === "edit") return editEntry(item.id);
+  if (action === "delete") return void ((await deleteEntry(item)) && detailDialog.close());
+  if (action === "large") return showPhoto(detailPhoto, item);
+  if (action === "clear-warnings") return removeImportWarnings(item);
+  if (action === "source") return openUrl(item.sourceUrl).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
+  detailPhoto = Number(action.slice(6));
+  renderDetails();
+});
+
+// Native context menu of an entry (right click, menu key or Shift+F10).
+let contextMenu: Menu | null = null;
+
+async function showContextMenu(id: string, at: LogicalPosition) {
+  const item = items().find((i) => i.id === id);
+  if (!item) return;
+  // The menu's actions run later, so look again whether something is being saved.
+  const entry = (text: string, action: () => unknown) => ({ text, action: () => { if (!state.busy) void action(); } });
+  const separator = { item: "Separator" as const };
+  const chosen = state.selection.length > 1 && state.selection.includes(id) ? [...state.selection] : null;
+  const old = contextMenu;
+  contextMenu = await Menu.new({
+    items: chosen
+      ? [entry(t("Auswahl als CSV exportieren …"), () => exportCsvFile(chosen))]
+      : [
+        entry(t("Details"), () => showDetails(id)),
+        entry(t("Bearbeiten"), () => editEntry(id)),
+        entry(t("Duplizieren"), () => duplicateEntry(id)),
+        entry(t("Name kopieren"), () => copyName(String(item.name))),
+        separator,
+        entry(t("Als CSV exportieren …"), () => exportCsvFile([id])),
+        separator,
+        entry(t("Löschen"), () => deleteEntry(item)),
+      ],
+  });
+  old?.close().catch(() => {});
+  await contextMenu.popup(at);
+}
+
+async function copyName(name: string) {
+  try {
+    await invoke("copy_text", { text: name }).catch(() => navigator.clipboard.writeText(name));
+  } catch (e) {
+    await message(errText(e), { title: "Keeb Shelf", kind: "error" });
+  }
+}
+
+app.addEventListener("contextmenu", (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>("#items [data-id]");
+  if (!row) return; // text fields keep the menu of the webview
+  e.preventDefault();
+  if (!state.busy) showContextMenu(row.dataset.id!, new LogicalPosition(e.clientX, e.clientY)).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
 });
 
 // Photo changes save at once; carry the saved photo fields into the open draft.
@@ -383,13 +532,20 @@ async function importBackup() {
   // Start in the automatic backups, the usual source for a restore.
   const src = await open({ multiple: false, defaultPath: state.backup.dir || undefined, filters: [{ name: "ZIP-Backup", extensions: ["zip"] }] });
   if (!src || Array.isArray(src)) return;
+  await restoreBackup(src);
+}
+
+// Replaces the collection with a backup after a confirmation.
+async function restoreBackup(src: string): Promise<boolean> {
   const ok = await ask(
     t("Der aktuelle Bestand wird durch das Backup ersetzt. Eine Kopie des bisherigen Bestands bleibt im Ordner „Backups“ des App-Datenordners."),
     { title: t("Backup importieren"), kind: "warning", okLabel: t("Importieren"), cancelLabel: t("Abbrechen") },
   );
-  if (!ok) return;
+  if (!ok) return false;
+  state.busy = true;
   try {
     await invoke("import_zip", { src });
+    state.selection = [];
     state.draft = null;
     state.dirty = false;
     await load();
@@ -398,18 +554,91 @@ async function importBackup() {
       t("Importiert: {0} Keyboards, {1} Keycap-Sets, {2} Artisans, {3} Switches, {4} PCBs, {5} Fotos.", m.boards.length, m.keycapSets.length, m.artisanSets.length, m.switchSets.length, (m.pcbs ?? []).length, m.photos.length),
       { title: "Keeb Shelf" },
     );
+    return true;
   } catch (e) {
     await message(t("Import abgebrochen, der Bestand ist unverändert: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
+    return false;
+  } finally {
+    state.busy = false;
+    render(); // buttons that were drawn disabled while busy
   }
 }
 
+// Backups in one place, like the backup section of the macOS settings.
+const backupDialog = document.getElementById("backups") as HTMLDialogElement;
+let backupNote = "";
+
+async function refreshBackupStatus() {
+  state.backup = await invoke("backup_status");
+}
+
+async function showBackups() {
+  backupNote = "";
+  await refreshBackupStatus().catch(() => {}); // the last known state is still useful
+  backupDialog.showModal();
+  renderBackups();
+}
+
+function renderBackups() {
+  if (!backupDialog.open) return;
+  const b = state.backup;
+  const focused = (backupDialog.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.backup) || "close";
+  const off = state.busy ? "disabled" : "";
+  backupDialog.innerHTML = `<header><h2 id="backups-title">${t("Backups")}</h2><button data-backup="close">${t("Schließen")}</button></header>
+    <label class="check"><input type="checkbox" data-backup="automatic" ${b.automatic ? "checked" : ""} ${off} /> ${t("Täglich automatisch sichern")}</label>
+    <p class="hint">${t("Beim Start, höchstens ein Backup pro Tag und nur, wenn sich etwas geändert hat. Die letzten 7 bleiben erhalten.")}</p>
+    <div class="actions"><button class="primary" data-backup="now" ${off || (state.manifest ? "" : "disabled")}>${t("Jetzt sichern")}</button>
+      <button data-backup="reveal" ${b.entries.length ? "" : "disabled"}>${t("Im Ordner zeigen")}</button></div>
+    <p role="status">${esc(state.busy ? t("Bitte warten …") : backupNote)}</p>
+    ${b.error ? `<p class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(b.error)))}</p>` : ""}
+    <h3>${t("Vorhandene Backups")}</h3>
+    ${b.entries.length ? `<ul>${b.entries.map((e, n) => `<li>${esc(dateTime(e.createdAt))}<button data-backup="restore-${n}" aria-label="${esc(t("Backup vom {0} wiederherstellen", dateTime(e.createdAt)))}" ${off}>${t("Wiederherstellen …")}</button></li>`).join("")}</ul>` : `<p class="hint">${t("noch keins")}</p>`}
+    <h3>${t("Zweiter Speicherort")}</h3>
+    <p class="hint">${t("Kopiert jedes automatische Backup zusätzlich dorthin, zum Beispiel in einen Cloud-Ordner oder auf eine externe Festplatte.")}</p>
+    <p class="path">${esc(b.mirror ?? t("Keiner"))}</p>
+    ${b.mirrorError ? `<p class="error">${esc(translateError(b.mirrorError))}</p>` : ""}
+    <div class="actions"><button data-backup="mirror" ${off}>${t("Ordner wählen …")}</button>${b.mirror ? `<button data-backup="mirror-off" ${off}>${t("Entfernen")}</button>` : ""}</div>`;
+  (backupDialog.querySelector<HTMLElement>(`[data-backup="${focused}"]:not(:disabled)`) ?? backupDialog.querySelector<HTMLElement>('[data-backup="close"]'))?.focus();
+}
+
+async function backUpNow() {
+  state.busy = true;
+  renderBackups();
+  try {
+    backupNote = (await invoke<boolean>("backup_now")) ? t("Backup gespeichert.") : t("Seit dem letzten Backup hat sich nichts geändert.");
+  } catch {
+    backupNote = ""; // the status below carries the error
+  }
+  await refreshBackupStatus().catch(() => {});
+  state.busy = false;
+  render();
+  renderBackups();
+}
+
+backupDialog.addEventListener("click", async (e) => {
+  const action = (e.target as HTMLElement).closest<HTMLElement>("[data-backup]")?.dataset.backup;
+  if (action === "close") return backupDialog.close();
+  if (!action || state.busy) return;
+  if (action === "now") return backUpNow();
+  if (action === "mirror" || action === "mirror-off") return setBackupMirror(action === "mirror");
+  if (action === "reveal") return revealItemInDir(state.backup.entries[0].path).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
+  if (action === "automatic") {
+    const enabled = (e.target as HTMLInputElement).checked;
+    await invoke("set_automatic_backups", { enabled }).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
+    await refreshBackupStatus().catch(() => {});
+    return renderBackups();
+  }
+  const entry = action.startsWith("restore-") && state.backup.entries[Number(action.slice(8))];
+  if (entry && (await confirmDiscard()) && (await restoreBackup(entry.path))) backupDialog.close();
+});
+
 // ---------- CSV ----------
 
-async function exportCsvFile() {
+async function exportCsvFile(ids?: string[]) {
   const dest = await save({ defaultPath: csvFileName(state.kind), filters: [{ name: "CSV", extensions: ["csv"] }] });
   if (!dest) return;
   try {
-    await invoke("write_text_file", { path: dest, content: exportCsv(state.manifest!, state.kind) });
+    await invoke("write_text_file", { path: dest, content: exportCsv(state.manifest!, state.kind, ids) });
   } catch (e) {
     await message(t("CSV-Export fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
   }
@@ -649,7 +878,7 @@ function render() {
   if (!state.manifest) {
     app.innerHTML = `<div class="fatal"><h1>${t("Bestand konnte nicht geladen werden")}</h1><p>${esc(translateError(state.loadError))}</p>
       <p>${t("Die Daten bleiben unverändert. Es wird nichts gespeichert, bis das Laden klappt.")}</p>
-      <button data-action="reload">${t("Erneut laden")}</button></div>`;
+      <button data-action="reload">${t("Erneut laden")}</button> <button data-action="backups">${t("Backup wiederherstellen …")}</button></div>`;
     return;
   }
   app.innerHTML = `
@@ -666,11 +895,10 @@ function render() {
         <label class="lang">${t("Sprache")} <select id="language">
           <option value="de" ${language() === "de" ? "selected" : ""}>Deutsch</option>
           <option value="en" ${language() === "en" ? "selected" : ""}>English</option></select></label>
+        <button data-action="backups">${t("Backups …")}</button>
         ${state.backup.error
           ? `<small class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(state.backup.error)))}</small>`
-          : `<small>${esc(t("Auto-Backup: {0}", state.backup.latest ? dateTime(state.backup.latest) : t("noch keins")))}</small>`}
-        <small title="${esc(state.backup.mirror ?? "")}">${esc(t("Zweiter Speicherort: {0}", state.backup.mirror ? state.backup.mirror.split(/[\\/]/).filter(Boolean).pop() ?? state.backup.mirror : t("Keiner")))}
-          <button class="link" data-action="mirror" title="${t("Kopiert jedes automatische Backup zusätzlich dorthin, zum Beispiel in einen Cloud-Ordner oder auf eine externe Festplatte.")}">${t("Ordner wählen …")}</button>${state.backup.mirror ? ` <button class="link" data-action="mirror-off">${t("Entfernen")}</button>` : ""}</small>
+          : `<small>${esc(t("Auto-Backup: {0}", state.backup.entries.length ? dateTime(state.backup.entries[0].createdAt) : t("noch keins")))}</small>`}
         ${state.backup.mirrorError ? `<small class="error">${esc(translateError(state.backup.mirrorError))}</small>` : ""}
         <small>${t("{0} Fotos · Version {1}", state.manifest.photos.length, esc(state.version))}</small>
         ${state.update
@@ -855,6 +1083,7 @@ function renderEditor(): string {
     <header><h2>${esc(d.name || t("Neu: {0}", t(def.singular)))}${state.dirty ? " •" : ""}</h2>
       <div class="actions">
         ${state.isNew ? "" : `<button class="danger" data-action="delete">${t("Löschen")}</button>
+          <button data-action="details">${t("Details")}</button>
           <button data-action="duplicate" title="${t("Strg+D / ⌘D")}">${t("Duplizieren")}</button>`}
         <button data-action="discard" ${state.dirty ? "" : "disabled"}>${t("Verwerfen")}</button>
         <button class="primary" data-action="save" title="${t("Strg+S / ⌘S")}" ${state.dirty && !state.busy ? "" : "disabled"}>${t("Speichern")}</button>
@@ -897,6 +1126,7 @@ function renderBulk(): string {
   return `
     <header><h2>${esc(t("{0} {1} gemeinsam bearbeiten", state.selection.length, t(def.label)))}</h2>
       <div class="actions">
+        <button data-action="csv-selection">${t("Als CSV exportieren …")}</button>
         <button data-action="bulk-cancel">${t("Abbrechen")}</button>
         <button class="primary" data-action="bulk-apply" ${enabled.size && !state.busy ? "" : "disabled"}>${t("{0} Einträge ändern", state.selection.length)}</button>
       </div></header>
@@ -942,11 +1172,13 @@ async function extendSelection(id: string, range: boolean) {
   render();
 }
 
+async function previewSource(id: string): Promise<string | null> {
+  const photo = state.manifest?.photos.find((p) => p.id === id);
+  return photo ? photoURL(photo) : null;
+}
+
 async function hydratePhotos() {
-  showPreviews(app, async (id) => {
-    const photo = state.manifest?.photos.find((p) => p.id === id);
-    return photo ? photoURL(photo) : null;
-  });
+  showPreviews(app, previewSource);
   for (const img of app.querySelectorAll<HTMLImageElement>("img[data-photo]")) {
     const photo = state.manifest!.photos.find((p) => p.id === img.dataset.photo);
     if (photo) img.src = await photoURL(photo);
@@ -1109,11 +1341,12 @@ app.addEventListener("click", async (e) => {
     case "bulk-apply": return applyBulkEdit();
     case "bulk-cancel": state.selection = []; return render();
     case "discard": return openItem(state.isNew ? null : items().find((i) => i.id === state.draft?.id) ?? null);
-    case "delete": return deleteDraft();
+    case "delete": return void deleteEntry(state.draft!);
+    case "details": return showDetails(state.draft!.id);
+    case "backups": return showBackups();
+    case "csv-selection": return exportCsvFile(state.selection);
     case "duplicate": return duplicateDraft();
     case "add-photo": return addPhotos();
-    case "mirror": return setBackupMirror(true);
-    case "mirror-off": return setBackupMirror(false);
     case "remove-photo": return removePhoto(button.dataset.photoId!);
     case "move-photo": {
       const ids = photosOf(state.draft!).map((p) => p.id);
@@ -1182,7 +1415,12 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") showPhoto(viewerIndex + 1);
     return;
   }
-  if (reportScope.open) return;
+  if (detailDialog.open) {
+    if (e.key === "ArrowLeft") stepDetails(-1);
+    if (e.key === "ArrowRight") stepDetails(1);
+    return;
+  }
+  if (reportScope.open || backupDialog.open) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && state.undo
     && !target.closest("input, textarea, select")) {
     e.preventDefault();

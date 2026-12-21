@@ -10,11 +10,12 @@
     "dialog:allow-ask",
     "dialog:allow-message",
     "core:window:allow-destroy",
+    "opener:allow-reveal-item-in-dir",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://github.com/Dub76/keeb-shelf-desktop/releases/*"
+          "url": "https://*"
         }
       ]
     }

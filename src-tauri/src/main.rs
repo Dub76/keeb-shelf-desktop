@@ -14,8 +14,8 @@ use tauri::{Manager, State};
 /// One lock for every command that touches the data directory.
 struct Data(Mutex<PathBuf>);
 
-/// Outcome of the automatic backup at startup: an error message or None.
-struct BackupError(Option<String>);
+/// Outcome of the last automatic or manual backup: an error message or None.
+struct BackupError(Mutex<Option<String>>);
 
 /// Outcome of the last copy to the second backup location.
 struct MirrorError(Mutex<Option<String>>);
@@ -77,6 +77,19 @@ async fn clipboard_files(app: tauri::AppHandle) -> Vec<String> {
     Vec::new()
 }
 
+/// Copies text for the context menu. The page itself may only write to the clipboard right after a
+/// click inside it, which a click in the native menu is not.
+#[tauri::command]
+async fn copy_text(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    let _ = (&app, &text);
+    #[cfg(windows)]
+    return clipboard_win::set_clipboard(clipboard_win::formats::Unicode, &text).map_err(|e| e.to_string());
+    #[cfg(target_os = "linux")]
+    return linux_clipboard::set_text(&app, text).ok_or_else(|| "Die Zwischenablage ist nicht erreichbar.".to_string());
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Err("Die Zwischenablage ist nicht erreichbar.".into())
+}
+
 /// A copied image as PNG bytes (empty if none). Only Linux needs it: WebKitGTK's paste event
 /// carries no image data, while WebView2 and WebKit on macOS hand the image to the page.
 #[tauri::command]
@@ -101,11 +114,13 @@ fn photos_dir(data: State<Data>) -> Result<String, String> {
 #[tauri::command]
 fn backup_status(data: State<Data>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<Value, String> {
     let mirror_error = mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())?.clone();
+    let backup_error = error.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())?.clone();
     with_root(&data, |r| {
         Ok(serde_json::json!({
-            "latest": store::auto_backups(r).first().map(|(ms, _)| *ms),
+            "entries": store::auto_backups(r).iter().map(|(ms, path)| serde_json::json!({ "createdAt": ms, "path": path })).collect::<Vec<_>>(),
+            "automatic": store::automatic_backups(r),
             "dir": store::auto_backups_dir(r),
-            "error": error.0,
+            "error": backup_error,
             "mirror": store::backup_mirror(r),
             "mirrorError": mirror_error,
         }))
@@ -121,6 +136,21 @@ fn set_backup_mirror(data: State<Data>, error: State<BackupError>, mirror: State
     });
     *mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = result.err();
     backup_status(data, error, mirror)
+}
+
+/// Backs up right away, at any age of the newest backup. Returns false if nothing changed since then.
+#[tauri::command(async)]
+fn backup_now(data: State<Data>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<bool, String> {
+    let result = with_root(&data, |r| store::auto_backup(r, store::now_ms(), true));
+    *error.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = result.clone().err();
+    let mirrored = with_root(&data, store::sync_backup_mirror);
+    *mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = mirrored.err();
+    result
+}
+
+#[tauri::command]
+fn set_automatic_backups(data: State<Data>, enabled: bool) -> Result<(), String> {
+    with_root(&data, |r| store::set_automatic_backups(r, enabled))
 }
 
 /// CSV files chosen in a file dialog. 10 MiB is far above any real collection.
@@ -177,16 +207,16 @@ fn main() {
             let root = app.path().app_data_dir()?;
             std::fs::create_dir_all(&root)?;
             // A failed backup must not keep the app from starting; the sidebar shows the error.
-            let error = no_panic(|| store::auto_backup(&root, store::now_ms())).err();
+            let error = no_panic(|| if store::automatic_backups(&root) { store::auto_backup(&root, store::now_ms(), false) } else { Ok(false) }).err();
             // After the backup, so a backup still has every file; failures only leave extra files.
             let _ = no_panic(|| store::prune_orphan_photos(&root));
             let mirror_error = no_panic(|| store::sync_backup_mirror(&root)).err();
-            app.manage(BackupError(error));
+            app.manage(BackupError(Mutex::new(error)));
             app.manage(MirrorError(Mutex::new(mirror_error)));
             app.manage(Data(Mutex::new(root)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
+        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
         .run(tauri::generate_context!())
         .expect("error while running Keeb Shelf");
 }

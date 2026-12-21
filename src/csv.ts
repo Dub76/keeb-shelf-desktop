@@ -232,9 +232,10 @@ export function columns(kind: Kind): Column[] {
 
 // ---------- export / import ----------
 
-export function exportCsv(m: Manifest, kind: Kind): string {
+// All entries of a kind, or only those in `ids`.
+export function exportCsv(m: Manifest, kind: Kind, ids?: string[]): string {
   const cols = columns(kind);
-  const sorted = [...(m[kind] ?? [])].sort((a: Item, b: Item) => String(a.name).localeCompare(String(b.name), "de", { sensitivity: "base" }));
+  const sorted = ((m[kind] ?? []) as Item[]).filter((i: Item) => !ids || ids.includes(i.id)).sort((a: Item, b: Item) => String(a.name).localeCompare(String(b.name), "de", { sensitivity: "base" }));
   return "﻿" + encode([cols.map((c) => c.header), ...sorted.map((i) => cols.map((c) => c.read(i, m)))]);
 }
 
