@@ -5,6 +5,7 @@ mod gps;
 mod heic;
 #[cfg(target_os = "linux")]
 mod linux_clipboard;
+mod scale;
 mod store;
 mod update;
 
@@ -215,8 +216,9 @@ fn print_report(window: tauri::WebviewWindow) -> Result<(), String> {
     window.print().map_err(|e| e.to_string())
 }
 
+/// Returns whether the macOS app can read the backup.
 #[tauri::command]
-fn export_zip(data: State<Data>, dest: String) -> Result<(), String> {
+fn export_zip(data: State<Data>, dest: String) -> Result<bool, String> {
     with_root(&data, |r| store::export_zip(r, Path::new(&dest)))
 }
 
