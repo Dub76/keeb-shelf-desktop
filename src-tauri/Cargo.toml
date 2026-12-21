@@ -19,6 +19,8 @@ crc32fast = "1"
 # HEIC photos become JPEG on import (heic.rs). Pure Rust, so no system codec is needed.
 heic-decoder = "0.1.1"
 jpeg-encoder = "0.7"
+# Loads images from the addresses of imported entries (download.rs); other sites refuse the webview (CORS).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 # Reads files copied in Explorer (Ctrl+C), which the webview does not hand over on paste.
 [target.'cfg(windows)'.dependencies]

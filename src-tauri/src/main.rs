@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod download;
 mod gps;
 mod heic;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,12 @@ fn save(data: State<Data>, manifest: Value) -> Result<(), String> {
 #[tauri::command(async)]
 fn add_photo(data: State<Data>, path: String, owner_type: String, owner_id: String) -> Result<Value, String> {
     with_root_unlocked(&data, |r| store::add_photo(r, Path::new(&path), &owner_type, &owner_id))
+}
+
+/// Downloads one image of an imported entry. The page asks the user first.
+#[tauri::command(async)]
+fn add_photo_url(data: State<Data>, url: String, name: String, owner_type: String, owner_id: String) -> Result<Value, String> {
+    with_root_unlocked(&data, |r| store::add_photo_data(r, &download::image(&url, store::MAX_PHOTO_BYTES)?, &name, &owner_type, &owner_id))
 }
 
 /// Image bytes pasted from the clipboard, sent as raw body; owner and name come as headers.
@@ -216,7 +223,7 @@ fn main() {
             app.manage(Data(Mutex::new(root)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
+        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
         .run(tauri::generate_context!())
         .expect("error while running Keeb Shelf");
 }

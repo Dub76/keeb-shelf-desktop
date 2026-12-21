@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 // Same limits as the macOS V1BackupReader / BackupExportService.
 const MAX_ARCHIVE_BYTES: u64 = 500 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 10 * 1024 * 1024;
-const MAX_PHOTO_BYTES: u64 = 30 * 1024 * 1024;
+pub const MAX_PHOTO_BYTES: u64 = 30 * 1024 * 1024;
 const MAX_PHOTO_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
 const MAX_PHOTOS: usize = 50_000;
 const MAX_ITEMS_PER_KIND: usize = 10_000;
