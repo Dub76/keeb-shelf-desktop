@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, DATA, finish, manifest, ps, seed, shot, start, wait } from "./lib.mjs";
+import { check, click, DATA, finish, manifest, ps, seed, shot, start, wait } from "./lib.mjs";
 const auto = join(DATA, "Backups", "Automatic"), files = () => (existsSync(auto) ? readdirSync(auto) : []);
 try {
   execFileSync(process.argv[2], ["/S"]);
@@ -22,7 +22,8 @@ try {
   const active = () => app.js(`document.querySelector(".nav.active").textContent`);
   await press(7); check("Ctrl+7", (await active()) === "Statistik", await active());
   await press(4, true); check("Ctrl+Shift+4", (await active()).startsWith("Switch") && await app.js(`!!document.querySelector(".editor #f-name")`), await active());
-  await press(6); await app.js(`document.querySelector('.segmented [data-kind="keycapSets"]').click()`);
+  await press(6); check("asks before leaving the new entry", click("Verwerfen") === "Verwerfen"); await wait(500);
+  await app.js(`document.querySelector('.segmented [data-kind="keycapSets"]').click()`);
   check("gallery badge", await app.until(`document.querySelector(".card-foot")?.textContent.includes("☁ 2")`)); 
   for (const [value, dark] of [["dark", true], ["light", false], ["dark", true]]) {
     await app.js(`(() => { const s = document.querySelector("#appearance"); s.value = "${value}"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`); await wait(1000);

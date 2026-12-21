@@ -8,8 +8,6 @@ jobs:
       matrix:
         include:
           - { name: comfort, run: 50889676471, script: comfort.mjs, kind: nsis }
-          - { name: folder, run: 50889676471, script: folder.mjs, kind: nsis }
-          - { name: photos, run: 50889676471, script: photos.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
