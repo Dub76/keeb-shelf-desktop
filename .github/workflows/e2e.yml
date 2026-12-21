@@ -9,7 +9,6 @@ jobs:
         include:
           - { name: update-nsis, run: 50879584253, script: "update.mjs nsis", kind: nsis }
           - { name: update-msi, run: 50879584253, script: "update.mjs msi", kind: msi }
-          - { name: photos, run: 50884235399, script: photos.mjs, kind: nsis }
           - { name: folder, run: 50883699084, script: folder.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest

@@ -22,12 +22,12 @@ try {
   await wait(6000); shot("installer");
   console.log(ps("Windows-List"));
   check("app has quit", !running());
-  const names = ["Next >", "Next", "Install", "Finish", "Close", "I Agree", "Yes", "OK", "Weiter >", "Weiter", "Fertig stellen", "Fertigstellen"];
+  const names = ["Uninstall", "Next >", "Next", "Install", "Finish", "Close", "I Agree", "Yes", "OK", "Weiter >", "Weiter", "Fertig stellen", "Fertigstellen"];
   const clicked = [];
   for (let i = 0; i < 12; i++) {
     const c = click(names, 12); if (!c) break;
-    clicked.push(c); await wait(2500); shot("step");
-    if (/Finish|Close|Fertig/.test(c)) break;
+    clicked.push(c); await wait(2500); shot("step"); console.log(`after ${c}:\n` + ps("Windows-List; Setup-Processes"));
+    if (/Finish|Fertig/.test(c)) break;
   }
   check("installer finished", clicked.some((c) => /Finish|Close|Fertig/.test(c)), clicked);
   await wait(4000);
