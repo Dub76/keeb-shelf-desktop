@@ -2,8 +2,16 @@ name: Windows end-to-end test
 on: { push: { branches: ["test/windows-e2e"] } }
 permissions: { contents: read, actions: read }
 jobs:
-  update:
-    strategy: { fail-fast: false, matrix: { kind: [nsis, msi] } }
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: update-nsis, run: 50879584253, script: "update.mjs nsis", kind: nsis }
+          - { name: update-msi, run: 50879584253, script: "update.mjs msi", kind: msi }
+          - { name: photos, run: 50884235399, script: photos.mjs, kind: nsis }
+          - { name: folder, run: 50883699084, script: folder.mjs, kind: nsis }
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
     env: { GH_TOKEN: "${{ github.token }}" }
@@ -11,9 +19,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24 }
-      - run: gh run download 50879584253 --repo ${{ github.repository }} --name keeb-shelf-desktop-Windows --dir t079
+      - run: gh run download ${{ matrix.run }} --repo ${{ github.repository }} --name keeb-shelf-desktop-Windows --dir build
+      - name: Allow remote control of the page on this test machine
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+            New-Item $key -Force | Out-Null
+            New-ItemProperty $key -Name '*' -Value '--remote-debugging-port=9222 --remote-allow-origins=*' -Force | Out-Null
+          }
       - shell: pwsh
-        run: node update.mjs ${{ matrix.kind }} (Get-ChildItem t079/${{ matrix.kind }}/*)[0].FullName
+        run: node ${{ matrix.script }} (Get-ChildItem build/${{ matrix.kind }}/*)[0].FullName
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "shots-update-${{ matrix.kind }}", path: shots }
+        with: { name: "shots-${{ matrix.name }}", path: shots }

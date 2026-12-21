@@ -30,7 +30,7 @@ export async function start() {
   child.unref();
   let page;
   for (let i = 0; i < 60 && !page; i++) { await wait(1000); page = await fetch("http://127.0.0.1:9222/json").then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
-  if (!page) { shot("no-page"); throw new Error("page not reachable; windows:\n" + ps("Windows-List")); }
+  if (!page) { console.log(ps(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine`)); shot("no-page"); throw new Error("page not reachable; windows:\n" + ps("Windows-List")); }
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
   let id = 0; const open = new Map();
