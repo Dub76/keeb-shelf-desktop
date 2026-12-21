@@ -427,6 +427,33 @@ pub fn auto_backup(root: &Path, local: &Path, now: i64, force: bool) -> Result<b
     Ok(true)
 }
 
+/// The daily backup while the app is in use, so it never delays the start. `root` returns the folder in use.
+/// The manifest is read once, so a backup is always consistent. It only fails when a photo was deleted, a backup
+/// restored or the folder switched meanwhile; then it starts over.
+pub fn background_backup(root: impl Fn() -> Result<PathBuf, String>, local: &Path, now: i64) -> Result<bool, String> {
+    let state = || root().map(|r| (fs::read(manifest_path(&r)).ok(), r));
+    let mut before = state()?;
+    for _ in 0..2 {
+        let result = auto_backup(&before.1, local, now, false);
+        let after = state()?;
+        if result.is_ok() || after == before {
+            return result;
+        }
+        before = after;
+    }
+    auto_backup(&before.1, local, now, false)
+}
+
+/// Removes backups that were cut off when the app closed. Only at the start, before a backup runs.
+pub fn remove_partial_backups(local: &Path) {
+    for entry in fs::read_dir(auto_backups_dir(local)).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("auto-") && name.ends_with(".zip.partial") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 // ---------- second backup location (like the macOS app's "Zweiter Speicherort") ----------
 // The folder is a setting of this computer, so it lives next to the data, not in the manifest.
 
@@ -788,5 +815,42 @@ mod tests {
         assert_eq!(rec["type"], "image/png");
         let stored = image::open(dir.path().join("Current").join(rec["file"].as_str().unwrap())).unwrap();
         assert_eq!((stored.width(), stored.height()), (1920, 960));
+    }
+
+    #[test]
+    fn a_background_backup_starts_over_when_the_collection_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let mut m = empty_manifest();
+        m["boards"] = json!([{ "id": "b1", "name": "One", "photoIds": ["p1"] }]);
+        m["photos"] = json!([{ "id": "p1", "ownerType": "board", "ownerId": "b1", "name": "p1", "type": "image/png", "file": "photos/p1.png" }]);
+        save(r, m).unwrap();
+        // The photo is gone and nothing changed: a real error, not hidden by trying again.
+        assert!(background_backup(|| Ok(r.to_path_buf()), r, 1).is_err());
+        // The photo is gone because its entry was deleted while the backup ran.
+        let calls = std::cell::Cell::new(0);
+        let deleted_meanwhile = || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                save(r, empty_manifest()).unwrap();
+            }
+            Ok(r.to_path_buf())
+        };
+        assert!(background_backup(deleted_meanwhile, r, 1).unwrap());
+        assert_eq!(auto_backups(r).len(), 1);
+    }
+
+    #[test]
+    fn cut_off_backups_are_removed_and_others_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = auto_backups_dir(dir.path());
+        fs::create_dir_all(&backups).unwrap();
+        for name in ["auto-1.zip", "auto-2.zip.partial", "mine.zip.partial"] {
+            fs::write(backups.join(name), b"x").unwrap();
+        }
+        remove_partial_backups(dir.path());
+        let mut left: Vec<_> = fs::read_dir(&backups).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["auto-1.zip", "mine.zip.partial"]);
     }
 }

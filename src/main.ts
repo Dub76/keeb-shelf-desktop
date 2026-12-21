@@ -2,6 +2,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
@@ -780,6 +781,57 @@ async function undoLast() {
   render();
 }
 
+// ---------- appearance ----------
+// A setting of this computer. The window theme also decides prefers-color-scheme in the page.
+
+const APPEARANCE_KEY = "appearance";
+type Appearance = "system" | "light" | "dark";
+
+function appearance(): Appearance {
+  const stored = localStorage.getItem(APPEARANCE_KEY);
+  return stored === "light" || stored === "dark" ? stored : "system";
+}
+
+function applyAppearance() {
+  const value = appearance();
+  getCurrentWindow().setTheme(value === "system" ? null : value).catch((e) => console.error(e));
+}
+
+// ---------- about ----------
+
+const REPOSITORY = "https://github.com/Dub76/keeb-shelf-desktop";
+const aboutDialog = document.getElementById("about") as HTMLDialogElement;
+const shortcut = (key: string | number) => t("Strg+{0} / ⌘{0}", key);
+
+function showAbout() {
+  const keys: [string, string][] = [
+    [shortcut("1–5"), t("Bereich öffnen")],
+    [shortcut("6, 7"), t("Galerie, Statistik")],
+    [shortcut("N"), t("Neuer Eintrag")],
+    [t("Strg+Umschalt+1–5 / ⇧⌘1–5"), t("Neuer Eintrag im Bereich")],
+    [shortcut("S"), t("Speichern")],
+    [shortcut("F"), t("Suchen")],
+    [shortcut("D"), t("Eintrag duplizieren")],
+    [shortcut("V"), t("Kopiertes Bild als Foto einfügen")],
+    [shortcut("Z"), t("Letzte Änderung rückgängig machen")],
+  ];
+  aboutDialog.innerHTML = `<h2 id="about-title">Keeb Shelf ${esc(state.version)}</h2>
+    <p>${t("Mechanische Tastatur-Sammlungen lokal erfassen, verwalten und sichern.")}</p>
+    <p>${t("Lizenz: GNU GPL Version 3 oder später.")}</p>
+    <p>${esc(t("Daten: {0}", state.backup.dataFolder))}</p>
+    <h3>${t("Tastenkürzel")}</h3>
+    <dl>${keys.map(([key, text]) => `<dt>${esc(key)}</dt><dd>${esc(text)}</dd>`).join("")}</dl>
+    <div class="actions"><button data-about="source">${t("Quellcode ansehen")}</button><button class="primary" data-about="close">${t("Schließen")}</button></div>`;
+  aboutDialog.showModal();
+  aboutDialog.querySelector<HTMLElement>('[data-about="close"]')!.focus();
+}
+
+aboutDialog.addEventListener("click", (e) => {
+  const action = (e.target as HTMLElement).dataset.about;
+  if (action === "close") aboutDialog.close();
+  if (action === "source") openUrl(REPOSITORY).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
+});
+
 // ---------- language ----------
 
 // Saved in the collection like the macOS app; kept out of undo so an undo does not switch back.
@@ -975,12 +1027,14 @@ function keepPosition(): () => void {
   const list = `${state.kind}/${state.page}`;
   const entry = state.draft?.id;
   const listTop = list === renderedList ? document.getElementById("items")?.scrollTop ?? 0 : 0;
+  const sidebarTop = app.querySelector(".sidebar")?.scrollTop ?? 0;
   const editorTop = entry === renderedEntry ? app.querySelector(".editor")?.scrollTop ?? 0 : 0;
   renderedList = list;
   renderedEntry = entry;
   return () => {
     document.getElementById("items")?.scrollTo(0, listTop);
     app.querySelector(".editor")?.scrollTo(0, editorTop);
+    app.querySelector(".sidebar")?.scrollTo(0, sidebarTop);
     if (!selector) return;
     // A button that is gone or now disabled hands the focus to its photo or the selected entry.
     const target = [selector, photoId && `img[data-photo="${CSS.escape(photoId)}"][role]`, "#items [data-id].selected"]
@@ -1001,9 +1055,9 @@ function render() {
   app.innerHTML = `
     <aside class="sidebar">
       <h1>Keeb Shelf</h1>
-      <nav>${KIND_ORDER.map((k) => `<button class="nav ${state.page === "inventory" && k === state.kind ? "active" : ""}" data-kind="${k}">${esc(t(KINDS[k].label))}<span>${items(k).length}</span></button>`).join("")}
-        <button class="nav ${state.page === "gallery" ? "active" : ""}" data-action="gallery">${t("Galerie")}</button>
-        <button class="nav ${state.page === "stats" ? "active" : ""}" data-action="stats">${t("Statistik")}</button></nav>
+      <nav>${KIND_ORDER.map((k, n) => `<button class="nav ${state.page === "inventory" && k === state.kind ? "active" : ""}" data-kind="${k}" title="${shortcut(n + 1)}">${esc(t(KINDS[k].label))}<span>${items(k).length}</span></button>`).join("")}
+        <button class="nav ${state.page === "gallery" ? "active" : ""}" data-action="gallery" title="${shortcut(6)}">${t("Galerie")}</button>
+        <button class="nav ${state.page === "stats" ? "active" : ""}" data-action="stats" title="${shortcut(7)}">${t("Statistik")}</button></nav>
       <div class="sidebar-foot">
         <button data-action="import">${t("Backup importieren …")}</button>
         <button data-action="export">${t("Backup exportieren …")}</button>
@@ -1012,12 +1066,15 @@ function render() {
         <label class="lang">${t("Sprache")} <select id="language">
           <option value="de" ${language() === "de" ? "selected" : ""}>Deutsch</option>
           <option value="en" ${language() === "en" ? "selected" : ""}>English</option></select></label>
+        <label class="lang">${t("Darstellung")} <select id="appearance">
+          ${[["system", t("Wie das System")], ["light", t("Hell")], ["dark", t("Dunkel")]].map(([v, text]) => `<option value="${v}" ${v === appearance() ? "selected" : ""}>${text}</option>`).join("")}</select></label>
         <button data-action="backups">${t("Daten und Backups …")}</button>
         ${state.backup.error
           ? `<small class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(state.backup.error)))}</small>`
           : `<small>${esc(t("Auto-Backup: {0}", state.backup.entries.length ? dateTime(state.backup.entries[0].createdAt) : t("noch keins")))}</small>`}
         ${state.backup.mirrorError ? `<small class="error">${esc(translateError(state.backup.mirrorError))}</small>` : ""}
         <small>${t("{0} Fotos · Version {1}", state.manifest.photos.length, esc(state.version))}</small>
+        <button data-action="about">${t("Über Keeb Shelf …")}</button>
         ${state.update
           ? `<button class="primary" data-action="install-update" ${state.updating ? "disabled" : ""}>${state.updating ? t("Update wird geladen …") : esc(t("Version {0} ist verfügbar …", state.update.version))}</button>
             <button data-action="open-release" title="${t("Öffnet die Release-Seite im Browser")}">${t("Neuerungen ansehen")}</button>`
@@ -1110,10 +1167,12 @@ function renderGallery(): string {
   return `<div class="gallery">${rows.map((i, n) => {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
     const detail = i.format || i.profile || i.switchType;
+    const external = externalImages(i).length;
+    const externalText = esc(t("{0} externe Importbilder, noch nicht geladen", external));
     return `<div class="card" role="button" data-id="${esc(i.id)}" tabindex="${n ? -1 : 0}" title="${main ? t("Foto groß ansehen") : t("Bearbeiten")}">
       ${main ? `<img data-thumb="${esc(main.id)}" alt="" draggable="false" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
       <strong>${esc(i.name)}</strong><small>${esc(i.manufacturer)}</small>
-      <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${esc(t("{0} Foto(s)", photosOf(i).length))}</small></div></div>`;
+      <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${external ? `<span role="img" aria-label="${externalText}" title="${externalText}">☁ ${external}</span> · ` : ""}${esc(t("{0} Foto(s)", photosOf(i).length))}</small></div></div>`;
   }).join("")}</div>`;
 }
 
@@ -1385,6 +1444,10 @@ app.addEventListener("change", (e) => {
     if (el.checked) app.querySelector<HTMLElement>(`[data-bulk="${key}"]`)?.focus();
     return;
   }
+  if (el.id === "appearance") {
+    localStorage.setItem(APPEARANCE_KEY, el.value);
+    return applyAppearance();
+  }
   if (el.id === "language") return state.busy ? render() : void changeLanguage(el.value);
   if (el.dataset.filter || el.id === "sort") {
     const q = (state.queries[state.kind] ??= emptyQuery());
@@ -1466,6 +1529,7 @@ app.addEventListener("click", async (e) => {
     case "delete": return void deleteEntry(state.draft!);
     case "details": return showDetails(state.draft!.id);
     case "backups": return showBackups();
+    case "about": return showAbout();
     case "csv-selection": return exportCsvFile(state.selection);
     case "duplicate": return duplicateDraft();
     case "add-photo": return addPhotos();
@@ -1529,6 +1593,22 @@ document.addEventListener("keydown", async (e) => {
   else if (await confirmDiscard()) openItem(newItem(state.kind), true);
 });
 
+// Ctrl/Cmd+1–7 opens a section, with Shift 1–5 a new entry in it. The key position counts, because Shift changes the character.
+document.addEventListener("keydown", async (e) => {
+  const number = Number(/^Digit([1-7])$/.exec(e.code)?.[1]);
+  if (!number || !(e.ctrlKey || e.metaKey) || e.altKey || !state.manifest || document.querySelector("dialog[open]")) return;
+  const kind = KIND_ORDER[number - 1];
+  if (e.shiftKey && !kind) return;
+  e.preventDefault();
+  if (e.repeat || state.busy) return;
+  if (!e.shiftKey) return app.querySelectorAll<HTMLElement>(".sidebar .nav")[number - 1].click();
+  if (!(await confirmDiscard())) return;
+  if (kind !== state.kind) state.search = "";
+  state.page = "inventory";
+  state.kind = kind;
+  openItem(newItem(kind), true);
+});
+
 // Ctrl/Cmd+Z undoes the last deletion, bulk edit or CSV import; text fields keep their own undo.
 // In the large view only the arrow keys work.
 document.addEventListener("keydown", (e) => {
@@ -1543,7 +1623,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") stepDetails(1);
     return;
   }
-  if (reportScope.open || backupDialog.open) return;
+  if (reportScope.open || backupDialog.open || aboutDialog.open) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && state.undo
     && !target.closest("input, textarea, select")) {
     e.preventDefault();
@@ -1641,7 +1721,10 @@ getCurrentWindow().onCloseRequested(async (event) => {
   if (await confirmDiscard()) await getCurrentWindow().destroy();
 });
 
-load().then(() => claimDataFolder().catch(() => {})).then(() => {
+// The daily backup runs beside the page and reports when it is done.
+const backupFinished = () => refreshBackupStatus().then(() => { if (state.manifest) render(); renderBackups(); }).catch(() => {});
+applyAppearance();
+listen("backup-finished", backupFinished).catch(() => {}).then(load).then(() => claimDataFolder().catch(() => {})).then(() => {
   const last = Number(localStorage.getItem(LAST_CHECK_KEY)) || null;
   if (checkDue(last)) checkUpdates(false);
 });

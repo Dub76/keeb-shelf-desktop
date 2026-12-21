@@ -13,7 +13,7 @@ mod update;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_window_state::StateFlags;
 
 /// Folder of the collection. One lock for every command that touches it.
@@ -30,6 +30,9 @@ struct BackupError(Mutex<Option<String>>);
 
 /// Outcome of the last copy to the second backup location.
 struct MirrorError(Mutex<Option<String>>);
+
+/// Held while automatic backups are written or copied. Always locked before `Data`.
+struct BackupRun(Mutex<()>);
 
 /// Installer that was loaded and checked in this run.
 struct Installer(Mutex<Option<PathBuf>>);
@@ -97,7 +100,8 @@ fn claim_data_folder(data: State<Data>, local: State<Local>) -> Result<(), Strin
 
 /// Switches to another data folder; without a path back to the app folder of this computer.
 #[tauri::command(async)]
-fn switch_data_folder(app: tauri::AppHandle, data: State<Data>, local: State<Local>, path: Option<String>) -> Result<(), String> {
+fn switch_data_folder(app: tauri::AppHandle, run: State<BackupRun>, data: State<Data>, local: State<Local>, path: Option<String>) -> Result<(), String> {
+    let _run = run.0.lock().map_err(|_| "Interner Sperrfehler.")?;
     let mut root = data.0.lock().map_err(|_| "Interner Sperrfehler.")?;
     no_panic(|| {
         let target = path.map_or_else(|| local.0.clone(), PathBuf::from);
@@ -228,9 +232,10 @@ fn backup_status(data: State<Data>, local: State<Local>, error: State<BackupErro
 }
 
 /// Sets or clears the second backup location and copies the automatic backups there right away.
-#[tauri::command]
-fn set_backup_mirror(data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>, path: Option<String>) -> Result<Value, String> {
-    let result = with_root(&data, |_| {
+#[tauri::command(async)]
+fn set_backup_mirror(run: State<BackupRun>, data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>, path: Option<String>) -> Result<Value, String> {
+    let _run = run.0.lock().map_err(|_| "Interner Sperrfehler.")?;
+    let result = no_panic(|| {
         let r = &local.0;
         store::set_backup_mirror(r, path.as_deref().map(Path::new))?;
         store::sync_backup_mirror(r)
@@ -241,10 +246,11 @@ fn set_backup_mirror(data: State<Data>, local: State<Local>, error: State<Backup
 
 /// Backs up right away, at any age of the newest backup. Returns false if nothing changed since then.
 #[tauri::command(async)]
-fn backup_now(data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<bool, String> {
+fn backup_now(run: State<BackupRun>, data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<bool, String> {
+    let _run = run.0.lock().map_err(|_| "Interner Sperrfehler.")?;
     let result = with_root(&data, |r| { folder::check(r, &local.0)?; store::auto_backup(r, &local.0, store::now_ms(), true) });
     *error.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = result.clone().err();
-    let mirrored = with_root(&data, |_| store::sync_backup_mirror(&local.0));
+    let mirrored = no_panic(|| store::sync_backup_mirror(&local.0));
     *mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = mirrored.err();
     result
 }
@@ -299,6 +305,22 @@ fn import_zip(data: State<Data>, seen: State<Seen>, src: String) -> Result<Value
     })
 }
 
+/// The daily backup and its copy, beside the page: reading all photos takes long for large collections and cloud folders.
+fn start_backup(app: &tauri::AppHandle) {
+    let (run, data, local) = (app.state::<BackupRun>(), app.state::<Data>(), app.state::<Local>());
+    let Ok(_run) = run.0.lock() else { return };
+    let root = || with_root(&data, |r| Ok(r.to_path_buf()));
+    let result = no_panic(|| if store::automatic_backups(&local.0) { store::background_backup(root, &local.0, store::now_ms()) } else { Ok(false) });
+    if let Ok(mut error) = app.state::<BackupError>().0.lock() {
+        *error = result.err(); // shown in the sidebar
+    }
+    let mirrored = no_panic(|| store::sync_backup_mirror(&local.0));
+    if let Ok(mut error) = app.state::<MirrorError>().0.lock() {
+        *error = mirrored.err();
+    }
+    let _ = app.emit("backup-finished", ());
+}
+
 fn main() {
     tauri::Builder::default()
         // First plugin, as its docs ask: a second start only brings the running window to the front,
@@ -321,20 +343,21 @@ fn main() {
             if root != local {
                 let _ = allow_photos(app.handle(), &root);
             }
-            // A failed backup must not keep the app from starting; the sidebar shows the error.
-            let error = no_panic(|| if store::automatic_backups(&local) { store::auto_backup(&root, &local, store::now_ms(), false) } else { Ok(false) }).err();
-            // After the backup, so a backup still has every file; failures only leave extra files.
+            store::remove_partial_backups(&local);
+            // Before the page can add photos; failures only leave extra files.
             // Never in a shared folder: photos of the other computer can arrive before its manifest does.
             if root == local {
                 let _ = no_panic(|| store::prune_orphan_photos(&root));
             }
-            let mirror_error = no_panic(|| store::sync_backup_mirror(&local)).err();
             app.manage(Installer(Mutex::new(None)));
-            app.manage(BackupError(Mutex::new(error)));
-            app.manage(MirrorError(Mutex::new(mirror_error)));
+            app.manage(BackupError(Mutex::new(None)));
+            app.manage(MirrorError(Mutex::new(None)));
             app.manage(Data(Mutex::new(root)));
             app.manage(Seen(Mutex::new(None)));
             app.manage(Local(local));
+            app.manage(BackupRun(Mutex::new(())));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || start_backup(&handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip, download_update, install_update, folder_info, claim_data_folder, switch_data_folder])
