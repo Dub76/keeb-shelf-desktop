@@ -249,7 +249,7 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[]) {
 
 async function addPhotos() {
   if (state.isNew) return message(t("Bitte zuerst speichern, dann Fotos hinzufügen."), { title: "Keeb Shelf" });
-  const picked = await open({ multiple: true, filters: [{ name: t("Bilder"), extensions: ["jpg", "jpeg", "png", "webp", "gif"] }] });
+  const picked = await open({ multiple: true, filters: [{ name: t("Bilder"), extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"] }] });
   const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
   return addPhotosTo(state.draft!.id, paths.map(fromPath));
 }
@@ -483,11 +483,36 @@ async function checkUpdates(manual: boolean) {
 
 // ---------- reports ----------
 
+const reportScope = document.getElementById("report-scope") as HTMLDialogElement;
+let reportKinds = KIND_ORDER; // last choice, kept while the app runs
+
+// Asks for the sections of a report; null if cancelled.
+function chooseReportKinds(): Promise<Kind[] | null> {
+  reportScope.innerHTML = `<form method="dialog"><h2 id="report-scope-title">${t("Bereiche im Bericht")}</h2>
+    ${KIND_ORDER.map((k) => `<label class="check"><input type="checkbox" value="${k}" ${reportKinds.includes(k) ? "checked" : ""} /> ${esc(t(KINDS[k].label))} (${items(k).length})</label>`).join("")}
+    <div class="actions"><button type="button">${t("Abbrechen")}</button><button class="primary" value="ok">${t("Weiter …")}</button></div></form>`;
+  const ok = reportScope.querySelector<HTMLButtonElement>('button[value="ok"]')!;
+  const chosen = () => [...reportScope.querySelectorAll<HTMLInputElement>("input:checked")].map((el) => el.value as Kind);
+  reportScope.onchange = () => { ok.disabled = !chosen().length; };
+  reportScope.querySelector<HTMLButtonElement>('button[type="button"]')!.onclick = () => reportScope.close();
+  reportScope.returnValue = ""; // Esc keeps the old value
+  reportScope.showModal();
+  return new Promise((resolve) => {
+    reportScope.onclose = () => {
+      if (reportScope.returnValue !== "ok") return resolve(null);
+      reportKinds = chosen();
+      resolve(reportKinds);
+    };
+  });
+}
+
 async function exportXlsx() {
+  const kinds = await chooseReportKinds();
+  if (!kinds) return;
   const dest = await save({ defaultPath: reportFileName("xlsx"), filters: [{ name: t("Excel-Arbeitsmappe"), extensions: ["xlsx"] }] });
   if (!dest) return;
   try {
-    const report = buildReport(state.manifest!, KIND_ORDER, Date.now(), await getVersion());
+    const report = buildReport(state.manifest!, kinds, Date.now(), await getVersion());
     await invoke("write_xlsx", { path: dest, entries: xlsxEntries(report) });
     await message(t("Bericht gespeichert:\n{0}", dest), { title: "Keeb Shelf" });
   } catch (e) {
@@ -497,11 +522,13 @@ async function exportXlsx() {
 
 // The print dialog also saves PDFs ("Microsoft Print to PDF", "In Datei drucken").
 async function printReport() {
+  const kinds = await chooseReportKinds();
+  if (!kinds) return;
   const el = document.getElementById("print")!;
   try {
     const urls = new Map<string, string>();
     for (const p of state.manifest!.photos) urls.set(p.id, await photoURL(p));
-    el.innerHTML = printHtml(buildReport(state.manifest!, KIND_ORDER, Date.now(), await getVersion()), (id) => urls.get(id));
+    el.innerHTML = printHtml(buildReport(state.manifest!, kinds, Date.now(), await getVersion()), (id) => urls.get(id));
     // Wait for the photos, otherwise the print preview can show empty boxes.
     await Promise.all([...el.querySelectorAll("img")].map((img) => img.decode().catch(() => img.remove())));
     await invoke("print_report");
@@ -616,8 +643,8 @@ function render() {
       <div class="sidebar-foot">
         <button data-action="import">${t("Backup importieren …")}</button>
         <button data-action="export">${t("Backup exportieren …")}</button>
-        <button data-action="report-xlsx" title="${t("Alle Bereiche als Excel-Arbeitsmappe")}">${t("Bericht als Excel …")}</button>
-        <button data-action="report-print" title="${t("Alle Bereiche drucken oder als PDF sichern")}">${t("Bericht drucken / PDF …")}</button>
+        <button data-action="report-xlsx" title="${t("Ausgewählte Bereiche als Excel-Arbeitsmappe")}">${t("Bericht als Excel …")}</button>
+        <button data-action="report-print" title="${t("Ausgewählte Bereiche drucken oder als PDF sichern")}">${t("Bericht drucken / PDF …")}</button>
         <label class="lang">${t("Sprache")} <select id="language">
           <option value="de" ${language() === "de" ? "selected" : ""}>Deutsch</option>
           <option value="en" ${language() === "en" ? "selected" : ""}>English</option></select></label>
@@ -1097,7 +1124,7 @@ app.addEventListener("keydown", (e) => {
 
 // Ctrl/Cmd+S saves, +N starts a new entry, +F goes to the search field.
 document.addEventListener("keydown", async (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !state.manifest || state.page !== "inventory" || viewer.open) return;
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !state.manifest || state.page !== "inventory" || document.querySelector("dialog[open]")) return;
   const key = e.key.toLowerCase();
   if (!["s", "n", "f"].includes(key)) return;
   e.preventDefault();
@@ -1116,6 +1143,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") showPhoto(viewerIndex + 1);
     return;
   }
+  if (reportScope.open) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && state.undo
     && !target.closest("input, textarea, select")) {
     e.preventDefault();
@@ -1129,7 +1157,7 @@ document.addEventListener("keydown", (e) => {
 // Pasting an image (Ctrl/Cmd+V) adds it to the open entry. In a text field only when the clipboard
 // holds no text, so pasting text keeps working.
 document.addEventListener("paste", (e) => {
-  if (viewer.open || state.page !== "inventory" || !state.draft || state.selection.length > 1 || !e.clipboardData) return;
+  if (document.querySelector("dialog[open]") || state.page !== "inventory" || !state.draft || state.selection.length > 1 || !e.clipboardData) return;
   const files = [...e.clipboardData.items]
     .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
     .map((i) => i.getAsFile())
@@ -1146,13 +1174,13 @@ document.addEventListener("paste", (e) => {
 // app asks Rust for the copied file paths, then (Linux) for the copied image.
 let lastImagePaste = 0;
 document.addEventListener("keydown", (e) => {
-  if (viewer.open || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
+  if (document.querySelector("dialog[open]") || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v") return;
   if ((e.target as HTMLElement).closest("input, textarea, select") || state.page !== "inventory" || !state.draft || state.selection.length > 1) return;
   const pressed = Date.now();
   setTimeout(async () => {
     if (lastImagePaste >= pressed) return;
     const paths = (await invoke<string[]>("clipboard_files").catch(() => [] as string[]))
-      .filter((p) => /\.(jpe?g|png|webp|gif|heic)$/i.test(p));
+      .filter((p) => /\.(jpe?g|png|webp|gif|hei[cf])$/i.test(p));
     if (!state.draft) return;
     if (paths.length) return addPhotosTo(state.draft.id, paths.map(fromPath));
     const png = await invoke<ArrayBuffer>("clipboard_image").catch(() => null);
