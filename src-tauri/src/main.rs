@@ -6,6 +6,7 @@ mod gps;
 mod heic;
 #[cfg(target_os = "linux")]
 mod linux_clipboard;
+mod scale;
 mod store;
 mod update;
 
@@ -13,6 +14,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Manager, State};
+use tauri_plugin_window_state::StateFlags;
 
 /// Folder of the collection. One lock for every command that touches it.
 struct Data(Mutex<PathBuf>);
@@ -275,8 +277,9 @@ fn print_report(window: tauri::WebviewWindow) -> Result<(), String> {
     window.print().map_err(|e| e.to_string())
 }
 
+/// Returns whether the macOS app can read the backup.
 #[tauri::command]
-fn export_zip(data: State<Data>, local: State<Local>, dest: String) -> Result<(), String> {
+fn export_zip(data: State<Data>, local: State<Local>, dest: String) -> Result<bool, String> {
     with_root(&data, |r| { folder::check(r, &local.0)?; store::export_zip(r, Path::new(&dest)) })
 }
 
@@ -305,6 +308,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // Size and position of the window are kept, as macOS does for the Mac app.
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .setup(|app| {
             let local = app.path().app_data_dir()?;
             std::fs::create_dir_all(&local)?;

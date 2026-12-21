@@ -560,8 +560,8 @@ async function exportBackup() {
   const dest = await save({ defaultPath: "keeb-shelf-backup.zip", filters: [{ name: "ZIP-Backup", extensions: ["zip"] }] });
   if (!dest) return;
   try {
-    await invoke("export_zip", { dest });
-    await message(t("Backup gespeichert:\n{0}", dest), { title: "Keeb Shelf" });
+    const macReadable = await invoke<boolean>("export_zip", { dest });
+    await message(t("Backup gespeichert:\n{0}", dest) + (macReadable ? "" : "\n\n" + t("Es ist größer als 500 MiB. Die Mac-App kann es deshalb nicht einlesen.")), { title: "Keeb Shelf", kind: macReadable ? "info" : "warning" });
   } catch (e) {
     await message(t("Backup fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
   }
@@ -1220,7 +1220,7 @@ function renderEditor(): string {
         </figcaption></figure>`).join("")}
     </div>
     <button data-action="add-photo">${t("Fotos hinzufügen …")}</button>
-    <p class="hint">${t("Bilder auch hierher oder auf einen Eintrag der Liste ziehen, oder mit Strg+V / ⌘V einfügen.")}</p>
+    <p class="hint">${t("Bilder auch hierher oder auf einen Eintrag der Liste ziehen, oder mit Strg+V / ⌘V einfügen.")} ${t("Große Fotos werden auf höchstens 1920 × 1080 Pixel verkleinert.")}</p>
     ${external ? `<button data-action="external-images">${t("Externe Importbilder laden ({0}) …", external)}</button>
     <p class="hint">${t("Diese Bildadressen stammen aus einem Import und werden nicht automatisch aufgerufen.")}</p>` : ""}`;
 }
