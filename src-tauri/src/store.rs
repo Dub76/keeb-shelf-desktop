@@ -27,7 +27,7 @@ pub fn current_dir(root: &Path) -> PathBuf {
     root.join("Current")
 }
 
-fn manifest_path(root: &Path) -> PathBuf {
+pub fn manifest_path(root: &Path) -> PathBuf {
     current_dir(root).join("manifest.json")
 }
 
@@ -392,21 +392,22 @@ fn manifest_in_zip(path: &Path) -> Result<Value, String> {
     Ok(m)
 }
 
+/// Backs up the collection in `root` to the automatic backups of `local`, the app folder of this computer.
 /// Writes a backup when the newest one is a day old (`force`: at any age) and the data changed since.
 /// Returns whether a backup was written.
-pub fn auto_backup(root: &Path, now: i64, force: bool) -> Result<bool, String> {
+pub fn auto_backup(root: &Path, local: &Path, now: i64, force: bool) -> Result<bool, String> {
     if !manifest_path(root).exists() {
         return Ok(false);
     }
-    let existing = auto_backups(root);
+    let existing = auto_backups(local);
     if let Some((newest, path)) = existing.first() {
         if (!force && now - newest < DAY_MS) || manifest_in_zip(path).ok() == Some(load(root)?) {
             return Ok(false);
         }
     }
-    fs::create_dir_all(auto_backups_dir(root)).map_err(|e| e.to_string())?;
-    export_zip(root, &auto_backups_dir(root).join(format!("auto-{now}.zip")))?;
-    for (_, old) in auto_backups(root).into_iter().skip(AUTO_BACKUPS_KEPT) {
+    fs::create_dir_all(auto_backups_dir(local)).map_err(|e| e.to_string())?;
+    export_zip(root, &auto_backups_dir(local).join(format!("auto-{now}.zip")))?;
+    for (_, old) in auto_backups(local).into_iter().skip(AUTO_BACKUPS_KEPT) {
         let _ = fs::remove_file(old);
     }
     Ok(true)
@@ -423,10 +424,14 @@ fn settings(root: &Path) -> Value {
     fs::read(settings_path(root)).ok().and_then(|d| serde_json::from_slice(&d).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-fn save_setting(root: &Path, key: &str, value: Value) -> Result<(), String> {
+pub fn save_setting(root: &Path, key: &str, value: Value) -> Result<(), String> {
     let mut v = settings(root);
     v[key] = value;
     write_atomic(&settings_path(root), &serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?)
+}
+
+pub fn setting(root: &Path, key: &str) -> Option<Value> {
+    settings(root).get(key).filter(|v| !v.is_null()).cloned()
 }
 
 /// Daily backups at startup; on unless switched off.
@@ -694,13 +699,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         sample(r);
-        assert!(auto_backup(r, 1000, false).unwrap());
-        assert!(!auto_backup(r, 2000, true).unwrap(), "unchanged: would only push out an older state");
+        assert!(auto_backup(r, r, 1000, false).unwrap());
+        assert!(!auto_backup(r, r, 2000, true).unwrap(), "unchanged: would only push out an older state");
         let mut m = load(r).unwrap();
         m["boards"][0]["name"] = json!("Renamed");
         save(r, m).unwrap();
-        assert!(!auto_backup(r, 3000, false).unwrap());
-        assert!(auto_backup(r, 3000, true).unwrap());
+        assert!(!auto_backup(r, r, 3000, false).unwrap());
+        assert!(auto_backup(r, r, 3000, true).unwrap());
     }
 
     #[test]
@@ -720,16 +725,16 @@ mod tests {
     fn auto_backup_daily_only_when_changed_and_keeps_seven() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
-        assert!(!auto_backup(r, 0, false).unwrap(), "no data, no backup");
+        assert!(!auto_backup(r, r, 0, false).unwrap(), "no data, no backup");
         sample(r);
-        assert!(auto_backup(r, DAY_MS, false).unwrap());
-        assert!(!auto_backup(r, DAY_MS + 1000, false).unwrap(), "less than a day");
-        assert!(!auto_backup(r, 3 * DAY_MS, false).unwrap(), "unchanged data");
+        assert!(auto_backup(r, r, DAY_MS, false).unwrap());
+        assert!(!auto_backup(r, r, DAY_MS + 1000, false).unwrap(), "less than a day");
+        assert!(!auto_backup(r, r, 3 * DAY_MS, false).unwrap(), "unchanged data");
         for day in 4..14 {
             let mut m = load(r).unwrap();
             m["boards"][0]["name"] = json!(format!("Board {day}"));
             save(r, m).unwrap();
-            assert!(auto_backup(r, day * DAY_MS, false).unwrap());
+            assert!(auto_backup(r, r, day * DAY_MS, false).unwrap());
         }
         let list = auto_backups(r);
         assert_eq!(list.len(), AUTO_BACKUPS_KEPT);

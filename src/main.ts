@@ -50,7 +50,7 @@ const state = {
   anchor: "",
   bulk: { enabled: new Set<string>(), values: {} as Record<string, string> },
   photosDir: "",
-  backup: { entries: [] as { createdAt: number; path: string }[], automatic: true, dir: "", error: null as string | null, mirror: null as string | null, mirrorError: null as string | null },
+  backup: { entries: [] as { createdAt: number; path: string }[], automatic: true, dir: "", error: null as string | null, mirror: null as string | null, mirrorError: null as string | null, dataFolder: "", local: true },
   version: "",
   update: null as Update | null,
   updating: false,
@@ -107,6 +107,18 @@ async function load() {
   render();
 }
 
+// Message of the "save" command when another computer saved into the shared data folder.
+const CHANGED_ELSEWHERE = "Die Sammlung wurde inzwischen auf einem anderen Computer geändert.";
+
+async function reloadChanged() {
+  const reload = await ask(t("Die Sammlung wurde inzwischen auf einem anderen Computer geändert. Deine letzte Änderung ist nicht gespeichert. Beim Neuladen geht sie verloren."), { title: "Keeb Shelf", kind: "warning", okLabel: t("Neu laden"), cancelLabel: t("Abbrechen") });
+  if (!reload) return;
+  state.selection = [];
+  state.draft = null;
+  state.dirty = false;
+  await load();
+}
+
 async function persist(next: Manifest, undo?: Omit<Undo, "previous" | "photos"> & { photos?: Item[] }): Promise<boolean> {
   state.busy = true;
   try {
@@ -120,7 +132,8 @@ async function persist(next: Manifest, undo?: Omit<Undo, "previous" | "photos"> 
     for (const p of old?.photos ?? []) await invoke("remove_photo_file", { record: p }).catch(() => {});
     return true;
   } catch (e) {
-    await message(t("Speichern fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
+    if (String(e) === CHANGED_ELSEWHERE) await reloadChanged();
+    else await message(t("Speichern fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
     return false;
   } finally {
     state.busy = false;
@@ -611,7 +624,12 @@ function renderBackups() {
   const b = state.backup;
   const focused = (backupDialog.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.backup) || "close";
   const off = state.busy ? "disabled" : "";
-  backupDialog.innerHTML = `<header><h2 id="backups-title">${t("Backups")}</h2><button data-backup="close">${t("Schließen")}</button></header>
+  backupDialog.innerHTML = `<header><h2 id="backups-title">${t("Daten und Backups")}</h2><button data-backup="close">${t("Schließen")}</button></header>
+    <h3>${t("Datenordner")}</h3>
+    <p class="path">${esc(b.local ? t("Auf diesem Computer") : b.dataFolder)}</p>
+    <p class="hint">${t("Für zwei Computer einen Ordner in einem Cloud-Speicher wählen. Keeb Shelf immer nur auf einem Computer gleichzeitig öffnen und vor dem Wechsel warten, bis alles synchronisiert ist. Die Mac-App nutzt ein anderes Format und braucht einen eigenen Ordner.")}</p>
+    <div class="actions"><button data-backup="folder" ${off || (state.manifest ? "" : "disabled")}>${t("Ordner wählen …")}</button>${b.local ? "" : `<button data-backup="folder-local" ${off}>${t("Lokal speichern …")}</button>`}</div>
+    <h3>${t("Automatische Backups")}</h3>
     <label class="check"><input type="checkbox" data-backup="automatic" ${b.automatic ? "checked" : ""} ${off} /> ${t("Täglich automatisch sichern")}</label>
     <p class="hint">${t("Beim Start, höchstens ein Backup pro Tag und nur, wenn sich etwas geändert hat. Die letzten 7 bleiben erhalten.")}</p>
     <div class="actions"><button class="primary" data-backup="now" ${off || (state.manifest ? "" : "disabled")}>${t("Jetzt sichern")}</button>
@@ -626,6 +644,50 @@ function renderBackups() {
     ${b.mirrorError ? `<p class="error">${esc(translateError(b.mirrorError))}</p>` : ""}
     <div class="actions"><button data-backup="mirror" ${off}>${t("Ordner wählen …")}</button>${b.mirror ? `<button data-backup="mirror-off" ${off}>${t("Entfernen")}</button>` : ""}</div>`;
   (backupDialog.querySelector<HTMLElement>(`[data-backup="${focused}"]:not(:disabled)`) ?? backupDialog.querySelector<HTMLElement>('[data-backup="close"]'))?.focus();
+}
+
+interface FolderInfo { hasCollection: boolean; holder: { name: string; since: number } | null }
+
+const heldText = (holder: { name: string; since: number }) => t("Die Sammlung ist seit {1} auf „{0}“ geöffnet. Wenn beide Computer gleichzeitig arbeiten, gehen Änderungen verloren. Beende Keeb Shelf dort und warte, bis alles synchronisiert ist. War die App dort abgestürzt, kannst du trotzdem öffnen.", holder.name, dateTime(holder.since));
+
+async function switchDataFolder(choose: boolean) {
+  if (!(await confirmDiscard())) return;
+  const path = choose ? await open({ directory: true, title: t("Datenordner wählen") }) : null;
+  if (choose && !path) return;
+  try {
+    const target = path ? await invoke<FolderInfo>("folder_info", { path }) : null;
+    if (target?.holder && !(await ask(heldText(target.holder), { title: "Keeb Shelf", kind: "warning", okLabel: t("Trotzdem öffnen"), cancelLabel: t("Abbrechen") }))) return;
+    const backup = state.backup.entries[0];
+    const text = [
+      state.manifest
+        ? target?.hasCollection ? t("Der Ordner enthält bereits eine Sammlung. Sie wird ab jetzt verwendet.") : t("Die Sammlung wird in den neuen Ordner kopiert und ab jetzt dort gespeichert.")
+        : backup ? t("Der Datenordner ist nicht lesbar. Keeb Shelf macht auf diesem Computer mit dem Backup vom {0} weiter.", dateTime(backup.createdAt)) : t("Der Datenordner ist nicht lesbar und es gibt kein Backup. Keeb Shelf beginnt auf diesem Computer mit einer leeren Sammlung."),
+      state.backup.local ? t("Die bisherige Sammlung dieses Computers wird in den Ordner „Backups“ verschoben.") : t("Die Sammlung im bisherigen Ordner bleibt dort unverändert."),
+    ].join("\n\n");
+    if (!(await ask(text, { title: t("Datenordner wechseln?"), okLabel: t("Wechseln"), cancelLabel: t("Abbrechen") }))) return;
+    state.busy = true;
+    renderBackups();
+    await invoke("switch_data_folder", { path });
+    state.selection = [];
+    state.draft = null;
+    state.dirty = false;
+    await load();
+    backupNote = t("Der Datenordner wurde gewechselt.");
+  } catch (e) {
+    await message(errText(e), { title: t("Datenordner nicht gewechselt"), kind: "error" });
+  } finally {
+    state.busy = false;
+    render();
+    renderBackups();
+  }
+}
+
+// Warns when another computer has the shared data folder open, then marks it as used by this one.
+async function claimDataFolder() {
+  if (state.backup.local) return;
+  const { holder } = await invoke<FolderInfo>("folder_info", { path: null });
+  if (holder && !(await ask(heldText(holder), { title: "Keeb Shelf", kind: "warning", okLabel: t("Trotzdem öffnen"), cancelLabel: t("Beenden") }))) return getCurrentWindow().destroy();
+  await invoke("claim_data_folder");
 }
 
 async function backUpNow() {
@@ -647,6 +709,7 @@ backupDialog.addEventListener("click", async (e) => {
   if (action === "close") return backupDialog.close();
   if (!action || state.busy) return;
   if (action === "now") return backUpNow();
+  if (action === "folder" || action === "folder-local") return switchDataFolder(action === "folder");
   if (action === "mirror" || action === "mirror-off") return setBackupMirror(action === "mirror");
   if (action === "reveal") return revealItemInDir(state.backup.entries[0].path).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
   if (action === "automatic") {
@@ -949,7 +1012,7 @@ function render() {
         <label class="lang">${t("Sprache")} <select id="language">
           <option value="de" ${language() === "de" ? "selected" : ""}>Deutsch</option>
           <option value="en" ${language() === "en" ? "selected" : ""}>English</option></select></label>
-        <button data-action="backups">${t("Backups …")}</button>
+        <button data-action="backups">${t("Daten und Backups …")}</button>
         ${state.backup.error
           ? `<small class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(state.backup.error)))}</small>`
           : `<small>${esc(t("Auto-Backup: {0}", state.backup.entries.length ? dateTime(state.backup.entries[0].createdAt) : t("noch keins")))}</small>`}
@@ -1578,7 +1641,7 @@ getCurrentWindow().onCloseRequested(async (event) => {
   if (await confirmDiscard()) await getCurrentWindow().destroy();
 });
 
-load().then(() => {
+load().then(() => claimDataFolder().catch(() => {})).then(() => {
   const last = Number(localStorage.getItem(LAST_CHECK_KEY)) || null;
   if (checkDue(last)) checkUpdates(false);
 });
