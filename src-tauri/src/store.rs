@@ -10,11 +10,13 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// Same limits as the macOS V1BackupReader / BackupExportService.
-const MAX_ARCHIVE_BYTES: u64 = 500 * 1024 * 1024;
+// Same limits as the macOS app, except for the total size: versions up to 0.8.0 kept photos in full size
+// and wrote larger backups, which must stay readable here.
+const MAX_ARCHIVE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_PHOTO_BYTES: u64 = 30 * 1024 * 1024;
-const MAX_PHOTO_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
+const MAX_PHOTO_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+const MAC_MAX_BYTES: u64 = 500 * 1024 * 1024;
 const MAX_PHOTOS: usize = 50_000;
 const MAX_ITEMS_PER_KIND: usize = 10_000;
 pub const KINDS: [&str; 5] = ["boards", "keycapSets", "artisanSets", "switchSets", "pcbs"];
@@ -205,6 +207,11 @@ pub fn add_photo_data(root: &Path, data: &[u8], name: &str, owner_type: &str, ow
         // Runs through the size check, GPS removal and storing below.
         return add_photo_data(root, &jpeg, name, owner_type, owner_id);
     }
+    let smaller = crate::scale::shrink(data);
+    let (data, mime, ext) = match &smaller {
+        Some(small) => { let (mime, ext) = sniff_image(small).ok_or("Interner Fehler. Die Aktion wurde abgebrochen.")?; (small.as_slice(), mime, ext) }
+        None => (data, mime, ext),
+    };
     let id = uuid::Uuid::new_v4().to_string();
     fs::create_dir_all(photos_dir(root)).map_err(|e| e.to_string())?;
     write_atomic(&photos_dir(root).join(format!("{id}.{ext}")), &crate::gps::strip_gps(data))?;
@@ -249,13 +256,15 @@ pub fn remove_photo_file(root: &Path, record: &Value) -> Result<(), String> {
     }
 }
 
-pub fn export_zip(root: &Path, dest: &Path) -> Result<(), String> {
+/// Writes a backup; returns whether the macOS app can read it (its limit is 500 MiB).
+pub fn export_zip(root: &Path, dest: &Path) -> Result<bool, String> {
     let m = load(root)?;
     let mut manifest = m.clone();
     if let Some(meta) = manifest.get_mut("meta").and_then(Value::as_object_mut) {
         meta.insert("exportedAt".into(), json!(now_ms()));
     }
     let tmp = dest.with_extension("zip.partial");
+    let mut total = 0;
     let result = (|| {
         let file = File::create(&tmp).map_err(|e| e.to_string())?;
         let mut zip = zip::ZipWriter::new(file);
@@ -266,6 +275,10 @@ pub fn export_zip(root: &Path, dest: &Path) -> Result<(), String> {
         for p in m.get("photos").and_then(Value::as_array).into_iter().flatten() {
             let name = photo_file_name(p)?;
             let data = fs::read(photos_dir(root).join(&name)).map_err(|_| format!("Fotodatei „{name}“ fehlt."))?;
+            total += data.len() as u64;
+            if total > MAX_PHOTO_TOTAL_BYTES {
+                return Err("Die Fotos überschreiten zusammen 4 GiB.".into()); // import_zip would refuse the backup
+            }
             zip.start_file(format!("photos/{name}"), stored).map_err(|e| e.to_string())?;
             zip.write_all(&data).map_err(|e| e.to_string())?;
         }
@@ -275,7 +288,8 @@ pub fn export_zip(root: &Path, dest: &Path) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
-    fs::rename(&tmp, dest).map_err(|e| e.to_string())
+    fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+    Ok(fs::metadata(dest).map_err(|e| e.to_string())?.len() <= MAC_MAX_BYTES)
 }
 
 fn read_limited(entry: &mut impl Read, limit: u64) -> Result<Vec<u8>, String> {
@@ -293,7 +307,7 @@ fn read_limited(entry: &mut impl Read, limit: u64) -> Result<Vec<u8>, String> {
 pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
     let size = fs::metadata(src).map_err(|e| e.to_string())?.len();
     if size == 0 || size > MAX_ARCHIVE_BYTES {
-        return Err("Die Datei ist leer oder größer als 500 MiB.".into());
+        return Err("Die Datei ist leer oder größer als 4 GiB.".into());
     }
     let mut archive = zip::ZipArchive::new(File::open(src).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Keine gültige ZIP-Datei: {e}"))?;
@@ -321,7 +335,7 @@ pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
             let data = read_limited(&mut entry, MAX_PHOTO_BYTES)?;
             total += data.len() as u64;
             if total > MAX_PHOTO_TOTAL_BYTES {
-                return Err("Die Fotos überschreiten zusammen 500 MiB.".into());
+                return Err("Die Fotos überschreiten zusammen 4 GiB.".into());
             }
             let declared = p.get("type").and_then(Value::as_str).unwrap_or("");
             if sniff_image(&data).map(|(mime, _)| mime) != Some(declared) {
@@ -737,5 +751,37 @@ mod tests {
         // A kept backup restores like any other.
         let other = tempfile::tempdir().unwrap();
         assert_eq!(import_zip(other.path(), &list[0].1).unwrap()["boards"][0]["name"], "Board 13");
+    }
+
+    /// Writes about 1 GB: cargo test -- --ignored large_collection
+    #[test]
+    #[ignore]
+    fn a_backup_of_a_large_collection_can_be_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut m = empty_manifest();
+        let mut data = vec![7u8; MAX_PHOTO_BYTES as usize];
+        data[..3].copy_from_slice(&[0xFF, 0xD8, 0xFF]);
+        fs::create_dir_all(photos_dir(dir.path())).unwrap();
+        let ids: Vec<String> = (0..18).map(|n| format!("p{n}")).collect();
+        m["boards"] = json!([{ "id": "b1", "name": "Big", "photoIds": ids }]);
+        m["photos"] = ids.iter().map(|id| {
+            fs::write(photos_dir(dir.path()).join(format!("{id}.jpg")), &data).unwrap();
+            json!({ "id": id, "ownerType": "board", "ownerId": "b1", "name": id, "type": "image/jpeg", "file": format!("photos/{id}.jpg") })
+        }).collect();
+        save(dir.path(), m).unwrap();
+        let zip = dir.path().join("b.zip");
+        assert!(!export_zip(dir.path(), &zip).unwrap(), "too large for the macOS app");
+        import_zip(dir.path(), &zip).unwrap();
+    }
+
+    #[test]
+    fn large_photos_are_stored_smaller() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2400, 1200).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let rec = add_photo_data(dir.path(), png.get_ref(), "big.png", "board", "b1").unwrap();
+        assert_eq!(rec["type"], "image/png");
+        let stored = image::open(dir.path().join("Current").join(rec["file"].as_str().unwrap())).unwrap();
+        assert_eq!((stored.width(), stored.height()), (1920, 960));
     }
 }
