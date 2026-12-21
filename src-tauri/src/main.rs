@@ -6,6 +6,7 @@ mod heic;
 #[cfg(target_os = "linux")]
 mod linux_clipboard;
 mod store;
+mod update;
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,9 @@ struct BackupError(Mutex<Option<String>>);
 
 /// Outcome of the last copy to the second backup location.
 struct MirrorError(Mutex<Option<String>>);
+
+/// Installer that was loaded and checked in this run.
+struct Installer(Mutex<Option<PathBuf>>);
 
 /// Turns a panic into an error message. A command that panics on the main thread would close the app.
 fn no_panic<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -106,6 +110,30 @@ async fn clipboard_image(app: tauri::AppHandle) -> tauri::ipc::Response {
     return tauri::ipc::Response::new(linux_clipboard::image_png(&app).unwrap_or_default());
     #[cfg(not(target_os = "linux"))]
     tauri::ipc::Response::new(Vec::new())
+}
+
+/// Loads and checks the installer of a new version. "none": no installer fits this build.
+/// "install": install_update can start it. "folder": the user installs it (Linux).
+#[tauri::command(async)]
+fn download_update(app: tauri::AppHandle, installer: State<Installer>, version: String) -> Result<Value, String> {
+    let downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+    let Some(path) = no_panic(|| update::download(&version, &downloads))? else {
+        return Ok(serde_json::json!({ "action": "none" }));
+    };
+    let answer = serde_json::json!({ "action": if cfg!(windows) { "install" } else { "folder" }, "path": path });
+    *installer.0.lock().map_err(|_| "Interner Sperrfehler.")? = Some(path);
+    Ok(answer)
+}
+
+/// Starts the checked installer. The page closes the app afterwards.
+#[tauri::command]
+fn install_update(installer: State<Installer>) -> Result<(), String> {
+    let path = installer.0.lock().map_err(|_| "Interner Sperrfehler.")?.clone().ok_or("Das Update ist noch nicht geladen.")?;
+    if path.extension().is_some_and(|e| e == "exe") {
+        // Replaces the app in place and restarts it. The wizard would run the old uninstaller, which offers to delete the collection.
+        return std::process::Command::new(path).args(["/P", "/R", "/UPDATE"]).spawn().map(|_| ()).map_err(|e| e.to_string());
+    }
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -218,12 +246,13 @@ fn main() {
             // After the backup, so a backup still has every file; failures only leave extra files.
             let _ = no_panic(|| store::prune_orphan_photos(&root));
             let mirror_error = no_panic(|| store::sync_backup_mirror(&root)).err();
+            app.manage(Installer(Mutex::new(None)));
             app.manage(BackupError(Mutex::new(error)));
             app.manage(MirrorError(Mutex::new(mirror_error)));
             app.manage(Data(Mutex::new(root)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
+        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip, download_update, install_update])
         .run(tauri::generate_context!())
         .expect("error while running Keeb Shelf");
 }

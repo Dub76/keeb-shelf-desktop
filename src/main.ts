@@ -53,6 +53,7 @@ const state = {
   backup: { entries: [] as { createdAt: number; path: string }[], automatic: true, dir: "", error: null as string | null, mirror: null as string | null, mirrorError: null as string | null },
   version: "",
   update: null as Update | null,
+  updating: false,
   checking: false,
 };
 const LAST_CHECK_KEY = "keyboardManager.updates.lastCheck";
@@ -753,6 +754,33 @@ async function checkUpdates(manual: boolean) {
   if (state.manifest) render();
 }
 
+// Loads the installer in the background, so the app stays usable, and starts it after a second question.
+async function installUpdate() {
+  const update = state.update;
+  if (!update || state.updating) return;
+  if (!(await ask(t("Version {0} laden? Der Installer wird vor dem Öffnen gegen die veröffentlichte SHA-256-Prüfsumme geprüft.", update.version), { title: t("Update verfügbar"), okLabel: t("Jetzt laden"), cancelLabel: t("Später") }))) return;
+  state.updating = true;
+  render();
+  try {
+    const { action, path } = await invoke<{ action: "none" | "install" | "folder"; path?: string }>("download_update", { version: update.version });
+    if (action === "none") return await openUrl(update.url);
+    if (action === "folder") {
+      await message(t("Das Update ist geladen und geprüft. Bitte Keeb Shelf beenden und die Datei von Hand installieren:\n{0}", path!), { title: "Keeb Shelf" });
+      return await revealItemInDir(path!);
+    }
+    if (!(await ask(t("Das Update ist geladen und geprüft. Zum Installieren wird Keeb Shelf beendet."), { title: "Keeb Shelf", okLabel: t("Installieren"), cancelLabel: t("Später") }))) return;
+    if (!(await confirmDiscard())) return;
+    while (state.busy) await new Promise((resolve) => setTimeout(resolve, 200)); // a save or photo import still runs
+    await invoke("install_update");
+    await getCurrentWindow().destroy();
+  } catch (e) {
+    await message(t("Update fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
+  } finally {
+    state.updating = false;
+    render();
+  }
+}
+
 // ---------- reports ----------
 
 const reportScope = document.getElementById("report-scope") as HTMLDialogElement;
@@ -928,7 +956,8 @@ function render() {
         ${state.backup.mirrorError ? `<small class="error">${esc(translateError(state.backup.mirrorError))}</small>` : ""}
         <small>${t("{0} Fotos · Version {1}", state.manifest.photos.length, esc(state.version))}</small>
         ${state.update
-          ? `<button class="primary" data-action="open-release" title="${t("Öffnet die Release-Seite im Browser")}">${esc(t("Version {0} ist verfügbar …", state.update.version))}</button>`
+          ? `<button class="primary" data-action="install-update" ${state.updating ? "disabled" : ""}>${state.updating ? t("Update wird geladen …") : esc(t("Version {0} ist verfügbar …", state.update.version))}</button>
+            <button data-action="open-release" title="${t("Öffnet die Release-Seite im Browser")}">${t("Neuerungen ansehen")}</button>`
           : `<button data-action="check-updates" ${state.checking ? "disabled" : ""}>${state.checking ? t("Suche nach Updates …") : t("Nach Updates suchen")}</button>`}
       </div>
     </aside>
@@ -1364,6 +1393,7 @@ app.addEventListener("click", async (e) => {
     case "new": if (await confirmDiscard()) openItem(newItem(state.kind), true); return;
     case "save": return saveDraft();
     case "check-updates": return checkUpdates(true);
+    case "install-update": return installUpdate();
     case "open-release":
       return openUrl(state.update!.url).catch((e) => message(errText(e), { title: "Keeb Shelf", kind: "error" }));
     case "undo": return undoLast();

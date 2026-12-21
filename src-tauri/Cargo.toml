@@ -21,6 +21,8 @@ heic-decoder = "0.1.1"
 jpeg-encoder = "0.7"
 # Loads images from the addresses of imported entries (download.rs); other sites refuse the webview (CORS).
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Checks downloaded updates (update.rs).
+sha2 = "0.10"
 
 # Reads files copied in Explorer (Ctrl+C), which the webview does not hand over on paste.
 [target.'cfg(windows)'.dependencies]
