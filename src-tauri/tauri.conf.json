@@ -14,7 +14,7 @@
       { "label": "main", "title": "Keeb Shelf", "width": 1400, "height": 900, "minWidth": 980, "minHeight": 640, "dragDropEnabled": false }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://api.github.com",
+      "csp": "default-src 'self'; img-src 'self' blob: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://api.github.com",
       "assetProtocol": { "enable": true, "scope": ["$APPDATA/Current/photos/**"] }
     }
   },

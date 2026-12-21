@@ -232,6 +232,8 @@ export const EN: Record<string, string> = {
   "Bereiche im Bericht": "Sections in the report",
   "Das HEIC-Foto konnte nicht umgewandelt werden: {0}": "The HEIC photo could not be converted: {0}",
   "Weiter …": "Continue …",
+  "Interner Fehler. Die Aktion wurde abgebrochen.": "Internal error. The action was cancelled.",
+  "mehr als 100 Megapixel": "more than 100 megapixels",
   "Bearbeiten": "Edit",
   "{0} Foto(s)": "{0} photo(s)",
   "Foto groß ansehen": "View photo large",

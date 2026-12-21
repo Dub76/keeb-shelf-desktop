@@ -332,12 +332,19 @@ pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
         write_atomic(&staging.join("manifest.json"), &manifest_data)?;
 
         let current = current_dir(root);
-        if current.exists() {
-            let backups = root.join("Backups");
-            fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
-            fs::rename(&current, backups.join(format!("before-import-{}", now_ms()))).map_err(|e| e.to_string())?;
+        let previous = root.join("Backups").join(format!("before-import-{}", now_ms()));
+        let replaces = current.exists();
+        if replaces {
+            fs::create_dir_all(root.join("Backups")).map_err(|e| e.to_string())?;
+            fs::rename(&current, &previous).map_err(|e| e.to_string())?;
         }
-        fs::rename(&staging, &current).map_err(|e| e.to_string())
+        fs::rename(&staging, &current).map_err(|e| {
+            // Put the old collection back; otherwise the app would show an empty one.
+            if replaces {
+                let _ = fs::rename(&previous, &current);
+            }
+            e.to_string()
+        })
     })();
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging);

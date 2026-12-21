@@ -65,6 +65,7 @@ tr.selected { background: var(--sel); }
 .list.wide { grid-column: 2 / -1; border-right: 0; }
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 
+body.working, body.working * { cursor: progress; }
 .editor { overflow: auto; padding: 12px 16px 32px; }
 .editor header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; top: -12px; background: var(--bg); padding: 8px 0; z-index: 1; }
 .editor h2 { font-size: 17px; margin: 0; flex: 1 0 100%; overflow-wrap: anywhere; }

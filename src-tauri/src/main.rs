@@ -20,9 +20,21 @@ struct BackupError(Option<String>);
 /// Outcome of the last copy to the second backup location.
 struct MirrorError(Mutex<Option<String>>);
 
+/// Turns a panic into an error message. A command that panics on the main thread would close the app.
+fn no_panic<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("Interner Fehler. Die Aktion wurde abgebrochen.".into()))
+}
+
 fn with_root<T>(data: &State<Data>, f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let root = data.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())?;
-    f(&root)
+    no_panic(|| f(&root))
+}
+
+/// For slow photo conversion: does not hold the lock, so the other commands on the main thread never wait
+/// for it. Safe because a new photo is written under a new name and the page blocks imports meanwhile.
+fn with_root_unlocked<T>(data: &State<Data>, f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    let root = with_root(data, |r| Ok(r.to_path_buf()))?;
+    no_panic(|| f(&root))
 }
 
 #[tauri::command]
@@ -35,19 +47,20 @@ fn save(data: State<Data>, manifest: Value) -> Result<(), String> {
     with_root(&data, |r| store::save(r, manifest))
 }
 
-#[tauri::command]
+// Async: runs off the main thread, so converting a large HEIC photo does not freeze the window.
+#[tauri::command(async)]
 fn add_photo(data: State<Data>, path: String, owner_type: String, owner_id: String) -> Result<Value, String> {
-    with_root(&data, |r| store::add_photo(r, Path::new(&path), &owner_type, &owner_id))
+    with_root_unlocked(&data, |r| store::add_photo(r, Path::new(&path), &owner_type, &owner_id))
 }
 
 /// Image bytes pasted from the clipboard, sent as raw body; owner and name come as headers.
-#[tauri::command]
+#[tauri::command(async)]
 fn add_photo_data(data: State<Data>, request: tauri::ipc::Request) -> Result<Value, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Ungültiger Eintrag für das Foto.".into());
     };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    with_root(&data, |r| store::add_photo_data(r, bytes, &header("x-name"), &header("x-owner-type"), &header("x-owner-id")))
+    with_root_unlocked(&data, |r| store::add_photo_data(r, bytes, &header("x-name"), &header("x-owner-type"), &header("x-owner-id")))
 }
 
 /// Paths of files copied in the Windows Explorer (CF_HDROP) or a Linux file manager: the webview
@@ -128,7 +141,7 @@ fn write_text_file(path: String, content: String) -> Result<(), String> {
 
 #[tauri::command]
 fn write_xlsx(path: String, entries: Vec<(String, String)>) -> Result<(), String> {
-    store::write_text_zip(Path::new(&path), &entries)
+    no_panic(|| store::write_text_zip(Path::new(&path), &entries))
 }
 
 /// Opens the system print dialog; the page's print stylesheet shows only the report.
@@ -164,10 +177,10 @@ fn main() {
             let root = app.path().app_data_dir()?;
             std::fs::create_dir_all(&root)?;
             // A failed backup must not keep the app from starting; the sidebar shows the error.
-            let error = store::auto_backup(&root, store::now_ms()).err();
+            let error = no_panic(|| store::auto_backup(&root, store::now_ms())).err();
             // After the backup, so a backup still has every file; failures only leave extra files.
-            let _ = store::prune_orphan_photos(&root);
-            let mirror_error = store::sync_backup_mirror(&root).err();
+            let _ = no_panic(|| store::prune_orphan_photos(&root));
+            let mirror_error = no_panic(|| store::sync_backup_mirror(&root)).err();
             app.manage(BackupError(error));
             app.manage(MirrorError(Mutex::new(mirror_error)));
             app.manage(Data(Mutex::new(root)));
@@ -176,4 +189,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip])
         .run(tauri::generate_context!())
         .expect("error while running Keeb Shelf");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_panic_becomes_an_error() {
+        assert_eq!(super::no_panic(|| Ok(1)), Ok(1));
+        let empty: Vec<u8> = Vec::new();
+        assert!(super::no_panic(|| Ok(empty[0])).unwrap_err().starts_with("Interner Fehler."));
+    }
 }
