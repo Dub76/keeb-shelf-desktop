@@ -129,6 +129,10 @@ fn download_update(app: tauri::AppHandle, installer: State<Installer>, version: 
 #[tauri::command]
 fn install_update(installer: State<Installer>) -> Result<(), String> {
     let path = installer.0.lock().map_err(|_| "Interner Sperrfehler.")?.clone().ok_or("Das Update ist noch nicht geladen.")?;
+    if path.extension().is_some_and(|e| e == "exe") {
+        // Replaces the app in place and restarts it. The wizard would run the old uninstaller, which offers to delete the collection.
+        return std::process::Command::new(path).args(["/P", "/R", "/UPDATE"]).spawn().map(|_| ()).map_err(|e| e.to_string());
+    }
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
