@@ -18,6 +18,7 @@ import { dateTime, language, money, setLanguage, shortDate, t, translateError } 
 function errText(e: unknown): string {
   return translateError(e instanceof Error ? e.message : String(e));
 }
+import { externalImages, fileNameOf, hostOf, keepExternalImages } from "./external.ts";
 import { clearPreviews, showPreviews } from "./thumbs.ts";
 import { checkDue, checkForUpdate, type Update } from "./update.ts";
 
@@ -238,13 +239,20 @@ const fromFile = (file: File): PhotoSource => ({
   }),
 });
 
+const fromUrl = (url: string): PhotoSource => ({
+  label: `${fileNameOf(url)} (${hostOf(url)})`,
+  add: (ownerType, ownerId) => invoke<Item>("add_photo_url", { url, name: fileNameOf(url), ownerType, ownerId }),
+});
+
 // Adds photos to a saved entry of the current kind (the open one or one dropped onto in the list).
-async function addPhotosTo(ownerId: string, sources: PhotoSource[]) {
+// "finish" changes the entry in the same save; it gets the sources that failed.
+async function addPhotosTo(ownerId: string, sources: PhotoSource[], finish?: (item: Item, failed: PhotoSource[]) => void) {
   if (!sources.length || state.busy) return;
   if (state.isNew && state.draft?.id === ownerId) return message(t("Bitte zuerst speichern, dann Fotos hinzufügen."), { title: "Keeb Shelf" });
   if (!items().some((i) => i.id === ownerId)) return;
   const next: Manifest = structuredClone(state.manifest!);
-  let added = 0;
+  const failed: PhotoSource[] = [];
+  const errors: string[] = [];
   // Photos are converted off the main thread; nothing else may save until they are in the manifest.
   state.busy = true;
   document.body.classList.add("working");
@@ -252,20 +260,37 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[]) {
     for (const source of sources) {
       try {
         next.photos.push(await source.add(KINDS[state.kind].ownerType, ownerId));
-        added++;
       } catch (e) {
-        await message(`${source.label}: ${errText(e)}`, { title: t("Foto nicht übernommen"), kind: "error" });
+        failed.push(source);
+        errors.push(`${source.label}: ${errText(e)}`);
       }
     }
   } finally {
     state.busy = false;
     document.body.classList.remove("working");
   }
+  const added = sources.length - failed.length;
+  if (added) finish?.((next[state.kind] as Item[]).find((i) => i.id === ownerId)!, failed);
   if (added && (await persist(next))) {
     syncDraftPhotos();
     state.notice = t("{0} Foto(s) zu „{1}“ hinzugefügt.", added, itemName(state.kind, ownerId));
   }
   render();
+  if (errors.length) await message(errors.join("\n"), { title: t("Foto nicht übernommen"), kind: "error" });
+}
+
+// Loads the images whose addresses came with an import. Addresses that fail stay with the entry.
+async function loadExternalImages() {
+  if (state.isNew) return message(t("Bitte zuerst speichern, dann Fotos hinzufügen."), { title: "Keeb Shelf" });
+  const id = state.draft!.id;
+  const urls = externalImages(state.draft!);
+  const hosts = [...new Set(urls.map(hostOf))].sort().join(", ");
+  if (!(await ask(t("Keeb Shelf verbindet sich einmalig mit: {0}\n\nDie Bilder werden lokal gespeichert, ihre Adressen danach aus dem Eintrag entfernt.", hosts), { title: t("Externe Importbilder laden?"), okLabel: t("Laden"), cancelLabel: t("Abbrechen") }))) return;
+  const sources = new Map(urls.map((url) => [fromUrl(url), url]));
+  state.notice = t("Importbilder werden geladen …");
+  render();
+  state.notice = "";
+  await addPhotosTo(id, [...sources.keys()], (item, failed) => keepExternalImages(item, failed.map((s) => sources.get(s)!)));
 }
 
 async function addPhotos() {
@@ -395,7 +420,7 @@ async function renderDetails() {
   const index = list.findIndex((i) => i.id === item.id);
   const photos = photosOf(item);
   const photo = photos[detailPhoto];
-  const external = (item.externalImageUrls ?? []).length;
+  const external = externalImages(item).length;
   const notes = String((state.kind === "boards" ? item.remark : item.notes) ?? "");
   const warnings: string[] = state.kind === "switchSets" ? item.importWarnings ?? [] : [];
   const pcbs = state.kind === "boards" ? items("pcbs").filter((p) => p.mountedBoardId === item.id).map((p) => p.name).join(", ") : "";
@@ -510,6 +535,7 @@ function syncDraftPhotos() {
   if (saved && state.draft) {
     state.draft.photoIds = saved.photoIds;
     setOrDelete(state.draft, "mainPhotoId", saved.mainPhotoId);
+    for (const key of ["coverUrl", "externalImageUrls"]) if (key in saved) state.draft[key] = saved[key];
   }
 }
 
@@ -1077,6 +1103,7 @@ function renderEditor(): string {
   const d = state.draft!;
   const def = KINDS[state.kind];
   const photos = photosOf(d);
+  const external = externalImages(d).length;
   const mounted = state.kind === "keycapSets" && d.mountedBoardId ? `<p class="hint">${esc(t("Montiert auf {0} (im Keyboard ändern)", itemName("boards", d.mountedBoardId)))}</p>` : "";
   const pcbHint = state.kind === "boards" ? items("pcbs").filter((p) => p.mountedBoardId === d.id).map((p) => `<p class="hint">${esc(t("PCB-Eintrag: {0}", p.name))}</p>`).join("") : "";
   return `
@@ -1101,7 +1128,9 @@ function renderEditor(): string {
         </figcaption></figure>`).join("")}
     </div>
     <button data-action="add-photo">${t("Fotos hinzufügen …")}</button>
-    <p class="hint">${t("Bilder auch hierher oder auf einen Eintrag der Liste ziehen, oder mit Strg+V / ⌘V einfügen.")}</p>`;
+    <p class="hint">${t("Bilder auch hierher oder auf einen Eintrag der Liste ziehen, oder mit Strg+V / ⌘V einfügen.")}</p>
+    ${external ? `<button data-action="external-images">${t("Externe Importbilder laden ({0}) …", external)}</button>
+    <p class="hint">${t("Diese Bildadressen stammen aus einem Import und werden nicht automatisch aufgerufen.")}</p>` : ""}`;
 }
 
 function renderBulk(): string {
@@ -1347,6 +1376,7 @@ app.addEventListener("click", async (e) => {
     case "csv-selection": return exportCsvFile(state.selection);
     case "duplicate": return duplicateDraft();
     case "add-photo": return addPhotos();
+    case "external-images": return loadExternalImages();
     case "remove-photo": return removePhoto(button.dataset.photoId!);
     case "move-photo": {
       const ids = photosOf(state.draft!).map((p) => p.id);
