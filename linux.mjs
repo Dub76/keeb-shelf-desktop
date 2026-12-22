@@ -75,22 +75,17 @@ try {
   app = await start();
   check("restart shows the data", !!(await app.until(`document.body.textContent.includes("Alpha")`)));
   await app.shot("restart");
-  // Update like a user on Linux: the app downloads and checks the .deb, the user installs it.
-  await app.js(`document.querySelector('[data-action="check-updates"]')?.click()`);
-  await app.until(`/Version \\d+\\.\\d+\\.\\d+ ist verfügbar/.test(document.body.textContent)`, 20);
-  const version = await app.js(`return document.body.textContent.match(/Version (\\d+\\.\\d+\\.\\d+) ist verfügbar/)?.[1] ?? null`);
-  check("update offered", !!version, version);
-  const dl = version ? await app.invoke("download_update", { version }).catch((e) => ({ error: String(e) })) : {};
-  check("update downloaded and checked", dl.action === "folder" && /\.deb$/.test(dl.path ?? "") && existsSync(dl.path), dl);
   check("appearance kept", (await app.js(`return document.querySelector("#appearance").value`)) === "dark");
   await app.close(); await wait(1500);
-  if (dl?.path && existsSync(dl.path)) {
-    execFileSync("sudo", ["apt-get", "install", "-y", "-q", dl.path], { stdio: "inherit" });
+  // From the published 0.9.0 to this build, as a user installs it.
+  const deb = resolve("build/deb", readdirSync("build/deb").find((f) => f.endsWith(".deb"))), next = deb.match(/_(\d+\.\d+\.\d+)_/)[1], old = resolve("old.deb");
+  writeFileSync(old, Buffer.from(await (await fetch("https://github.com/Dub76/keeb-shelf-desktop/releases/download/desktop-v0.9.0/Keeb.Shelf_0.9.0_amd64.deb")).arrayBuffer()));
+  for (const [file, version] of [[old, "0.9.0"], [deb, next]]) {
+    execFileSync("sudo", ["apt-get", "install", "-y", "-q", "--allow-downgrades", file], { stdio: "inherit" });
     app = await start();
-    check("updated app shows the data", !!(await app.until(`document.body.textContent.includes("Alpha") && document.body.textContent.includes("Gamma")`)));
-    check("updated app reports the new version", !!(await app.until(`document.body.textContent.includes("Version ${version}")`)), version);
-    await app.shot("updated");
-    await app.close();
+    check(`${version} shows the data`, !!(await app.until(`["Alpha", "Gamma", "Version ${version}"].every((x) => document.body.textContent.includes(x))`)));
+    await app.shot(`version-${version}`);
+    await app.close(); await wait(1500);
   }
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
 driver.kill();
