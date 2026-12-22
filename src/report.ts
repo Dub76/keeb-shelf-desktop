@@ -37,13 +37,13 @@ const COLUMNS: Record<Kind, Column[]> = {
     ["Switches", 22, true], ["Keycaps", 22, true], ["Stabilisatoren", 18], ["Stab-Montage", 14], ["Fotos", 9],
     ["Notizen", 34], ["Geändert", 19],
   ]),
-  keycapSets: component("Kits"),
+  keycapSets: component("Kits", ["Preis", 12], ["Kit-Preise", 30]),
   artisanSets: component("Tags"),
   switchSets: cols([
     ["Name", 23, true], ["Typ", 14, true], ["Top Housing", 16], ["Bottom Housing", 16], ["Stem", 14],
     ["Federlänge", 12], ["Federtyp", 13], ["Pre-Travel", 12], ["Gesamtweg", 12], ["Betätigung", 13, true],
     ["Bottom-out", 13], ["Pins", 9], ["LED-Diffusor", 11], ["Werkseitig geschmiert", 17], ["Gesamt", 10, true],
-    ["Verbaut", 10, true], ["Verfügbar", 10, true], ["Keyboards", 26, true], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
+    ["Verbaut", 10, true], ["Verfügbar", 10, true], ["Preis je 10 Stück", 16], ["Keyboards", 26, true], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
   ]),
   pcbs: cols([
     ["Name", 24, true], ["Hersteller", 18, true], ["Format", 10, true], ["Typ", 8, true], ["Hotswap/Löten", 14, true],
@@ -52,16 +52,23 @@ const COLUMNS: Record<Kind, Column[]> = {
   ]),
 };
 
-function component(listTitle: string): Column[] {
+function component(listTitle: string, price?: [string, number], listPrices?: [string, number]): Column[] {
   return cols([
     ["Name", 24, true], ["Hersteller", 18, true], ["Profil", 12, true], ["Material", 13], ["Status", 12, true],
-    [listTitle, 28, true], ["Keyboard", 22, true], ["Quelle", 18], ["Quell-URL", 34], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
+    ...(price ? [price] : []), [listTitle, 28, true], ...(listPrices ? [listPrices] : []), ["Keyboard", 22, true], ["Quelle", 18], ["Quell-URL", 34], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
   ]);
 }
 
 const s = (v: unknown) => String(v ?? "");
 const date = (v: unknown): Value => (typeof v === "number" ? { date: v } : "");
 const num = (v: unknown): Value => (typeof v === "number" ? v : "");
+const price = (v: unknown) => (typeof v === "number" ? money(v) : "");
+
+// "Base 120,00 € · Novelties 45,00 €", in the order of the kits.
+export function kitPricesText(i: Item): string {
+  return (i.kits ?? []).filter((k: string) => typeof i.kitPrices?.[k] === "number").map((k: string) => `${k} ${money(i.kitPrices[k])}`).join(" · ");
+}
+
 const byName = (a: Item, b: Item) => s(a.name).localeCompare(s(b.name), "de", { sensitivity: "base" });
 
 function values(kind: Kind, i: Item, m: Manifest): Value[] {
@@ -74,7 +81,7 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
         .map((sw) => s(sw.name)).sort().join(", ");
       return [
         s(i.name), s(i.manufacturer), s(i.format), s(i.color), s(i.weightMaterial), statusLabel(i.status ?? "owned"),
-        typeof i.purchasePrice === "number" ? money(i.purchasePrice) : "", date(i.purchaseDate), s(i.purchaseShop),
+        price(i.purchasePrice), date(i.purchaseDate), s(i.purchaseShop),
         s(i.layout), s(i.mounting), s(i.caseMaterial), s(i.typingAngle), num(i.weightGrams), s(i.plate), s(i.sparePlates), s(i.pcb),
         switches || s(i.switches), name("keycapSets", i.keycapSetId) || s(i.keycaps), s(i.stabs), s(i.stabMount),
         photos, s(i.remark), date(i.updatedAt),
@@ -84,7 +91,7 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
     case "artisanSets":
       return [
         s(i.name), s(i.manufacturer), s(i.profile), s(i.material), statusLabel(i.status),
-        ((kind === "keycapSets" ? i.kits : i.tags) ?? []).join(", "), name("boards", i.mountedBoardId),
+        ...(kind === "keycapSets" ? [price(i.purchasePrice), (i.kits ?? []).join(", "), kitPricesText(i)] : [(i.tags ?? []).join(", ")]), name("boards", i.mountedBoardId),
         s(i.sourceShop), { url: s(i.sourceUrl) }, s(i.notes), photos, date(i.updatedAt),
       ];
     case "switchSets": {
@@ -94,7 +101,7 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
         s(i.name), s(i.switchType), s(i.topHousingMaterial), s(i.bottomHousingMaterial), s(i.stemMaterial),
         s(i.springLength), s(i.springType), s(i.preTravel), s(i.totalTravel), s(i.operatingForce), s(i.bottomOutForce),
         i.pins === "HE" ? "HE" : i.pins ? `${i.pins} PIN` : "", t(i.ledDiffuser ? "Ja" : "Nein"), t(i.factoryLubed ? "Ja" : "Nein"),
-        Number(i.quantity) || 0, installed, availableSwitches(i),
+        Number(i.quantity) || 0, installed, availableSwitches(i), price(i.pricePer10),
         inst.map((x) => name("boards", x.boardId)).filter(Boolean).sort().join(", "), s(i.notes), photos, date(i.updatedAt),
       ];
     }

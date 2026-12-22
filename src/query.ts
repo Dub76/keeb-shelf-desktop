@@ -74,7 +74,11 @@ function compareText(a: string, b: string): number {
 }
 
 function columnValue(kind: Kind, key: string, item: Item): number | string {
-  if (key === "purchasePrice" || key === "quantity") return typeof item[key] === "number" ? item[key] : -Infinity;
+  if (key === "kitPrices") {
+    const prices = Object.values(item.kitPrices ?? {}) as number[];
+    return prices.length ? prices.reduce((sum, p) => sum + p, 0) : -Infinity;
+  }
+  if (key === "purchasePrice" || key === "pricePer10" || key === "quantity") return typeof item[key] === "number" ? item[key] : -Infinity;
   return value(kind, key, item);
 }
 

@@ -88,6 +88,36 @@ const flag = (header: string, key: string): Column => ({
   },
 });
 
+const priceText = (p: number) => String(p).replace(".", ",");
+
+const price = (header: string, key: string): Column => ({
+  header,
+  read: (i) => (i[key] === undefined ? "" : priceText(i[key])),
+  write: (i, v) => {
+    if (!v) return void delete i[key];
+    const p = parsePrice(v);
+    if (p === undefined) throw new InvalidValue(header, v);
+    i[key] = p;
+  },
+});
+
+// "Base: 120; Novelties: 45,5" in one cell.
+const kitPrices: Column = {
+  header: "Kit-Preise (€)",
+  read: (i) => (i.kits ?? []).filter((k: string) => i.kitPrices?.[k] !== undefined).map((k: string) => `${k}: ${priceText(i.kitPrices[k])}`).join("; "),
+  write: (i, v) => {
+    const prices: Record<string, number> = {};
+    for (const entry of v.split(";").map((s) => s.trim()).filter(Boolean)) {
+      const colon = entry.lastIndexOf(":");
+      const p = colon < 0 ? undefined : parsePrice(entry.slice(colon + 1));
+      if (p === undefined) throw new InvalidValue("Kit-Preise (€)", entry);
+      prices[entry.slice(0, colon).trim()] = p;
+    }
+    if (Object.keys(prices).length) i.kitPrices = prices;
+    else delete i.kitPrices;
+  },
+};
+
 const url = (header: string, key: string): Column => ({
   ...text(header, key),
   write: (i, v) => { if (v && !/^https:\/\/\S+$/i.test(v)) throw new InvalidValue(header, v); i[key] = v; },
@@ -144,16 +174,7 @@ export function columns(kind: Kind): Column[] {
         text("Layout", "layout"), text("Mounting", "mounting"), text("Case-Material", "caseMaterial"),
         text("Tippwinkel", "typingAngle"), text("Plate", "plate"), text("Zusätzliche Plates", "sparePlates"), text("PCB", "pcb"), text("Stabilisatoren", "stabs"),
         text("Stab-Montage", "stabMount"), status(true),
-        {
-          header: "Preis (€)",
-          read: (i) => (i.purchasePrice === undefined ? "" : String(i.purchasePrice).replace(".", ",")),
-          write: (i, v) => {
-            if (!v) return void delete i.purchasePrice;
-            const p = parsePrice(v);
-            if (p === undefined) throw new InvalidValue("Preis (€)", v);
-            i.purchasePrice = p;
-          },
-        },
+        price("Preis (€)", "purchasePrice"),
         {
           header: "Kaufdatum",
           read: (i) => (i.purchaseDate ? isoDate(i.purchaseDate) : ""),
@@ -180,7 +201,7 @@ export function columns(kind: Kind): Column[] {
     case "artisanSets":
       return [
         text("Name", "name"), text("Hersteller", "manufacturer"), text("Profil", "profile"), text("Material", "material"),
-        text("Status", "status"), kind === "keycapSets" ? list("Kits", "kits") : list("Tags", "tags"),
+        text("Status", "status"), ...(kind === "keycapSets" ? [list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices] : [list("Tags", "tags")]),
         text("Shop", "sourceShop"), url("Quelle", "sourceUrl"),
         { header: "Board", read: (i, m) => boardName(m, i.mountedBoardId) },
         text("Notizen", "notes"),
@@ -216,6 +237,7 @@ export function columns(kind: Kind): Column[] {
             i.quantity = n;
           },
         },
+        price("Preis je 10 (€)", "pricePer10"),
         flag("LED-Diffusor", "ledDiffuser"), flag("Werkseitig geschmiert", "factoryLubed"),
         text("Top Housing", "topHousingMaterial"), text("Bottom Housing", "bottomHousingMaterial"), text("Stem", "stemMaterial"),
         text("Federlänge", "springLength"), text("Federtyp", "springType"), text("Pre-Travel", "preTravel"),

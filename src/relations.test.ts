@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { movePhotoOnto, normalize, parseDate, parsePrice, availableSwitches, type Manifest } from "./relations.ts";
+import { keepKitPrices, movePhotoOnto, normalize, parseDate, parsePrice, availableSwitches, type Manifest } from "./relations.ts";
 
 function manifest(): Manifest {
   return {
@@ -60,4 +60,14 @@ test("parses German dates", () => {
   assert.equal(new Date(parseDate("29.11.2026")!).getDate(), 29);
   assert.equal(parseDate("31.02.2026"), undefined);
   assert.equal(parseDate("2026-11-29"), undefined);
+});
+
+test("a renamed kit keeps its price, a removed one does not pass it on", () => {
+  const start = { Base: "120", Novelties: "45" };
+  const renamed = keepKitPrices(start, ["Base", "Novelties"], ["Base", "Novelty"]);
+  assert.deepEqual(renamed, { Base: "120", Novelty: "45" });
+  const cleared = keepKitPrices(renamed, ["Base", "Novelty"], ["Base", ""]);
+  assert.deepEqual(keepKitPrices(cleared, ["Base", ""], ["Base", "Accents"]), { Base: "120", Accents: "45" });
+  assert.deepEqual(keepKitPrices(cleared, ["Base", ""], ["Base"]), { Base: "120" });
+  assert.deepEqual(keepKitPrices(start, ["Base", "Novelties"], ["Novelties", "Base"]), start);
 });

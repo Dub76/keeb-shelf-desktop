@@ -55,6 +55,21 @@ test("export then import into empty collection gives the same fields", () => {
   assert.equal(p.items[0].mountedBoardId, undefined, "relations are export-only");
 });
 
+test("keycap, kit and switch prices round-trip like in the macOS app", () => {
+  const m = manifest();
+  Object.assign(m.keycapSets[0], { purchasePrice: 129.9, kitPrices: { Novelties: 45.5, Base: 100 } });
+  Object.assign(m.switchSets[0], { pricePer10: 6.5 });
+  const keycaps = exportCsv(m, "keycapSets");
+  assert.ok(keycaps.includes('129,9;"Base: 100; Novelties: 45,5"'));
+  const item = previewCsv(keycaps, "keycapSets", { ...m, keycapSets: [] }).items[0];
+  assert.deepEqual([item.purchasePrice, item.kitPrices], [129.9, { Base: 100, Novelties: 45.5 }]);
+  const switches = exportCsv(m, "switchSets");
+  assert.ok(switches.includes("Preis je 10 (€)"));
+  assert.equal(previewCsv(switches, "switchSets", { ...m, switchSets: [] }).items[0].pricePer10, 6.5);
+  assert.deepEqual(previewCsv("Name;Kits;Kit-Preise (€)\nA;Base;Base 12", "keycapSets", m).errors.map((e) => e.row), [2]);
+  assert.ok(!exportCsv(m, "artisanSets").includes("Preis"));
+});
+
 test("switch values are validated", () => {
   const p = previewCsv("Name;Pins;Bestand;LED-Diffusor\nA;5 pin;1.000;ja\nB;7;;\nC;;-1;\nD;;;vielleicht", "switchSets", manifest());
   assert.deepEqual(p.items.map((i) => [i.name, i.pins, i.quantity, i.ledDiffuser]), [["A", "5", 1000, true]]);

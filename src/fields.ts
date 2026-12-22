@@ -6,7 +6,7 @@ export type Field =
   | { key: string; label: string; type: "text" | "textarea" | "url"; required?: boolean; list?: string; suggest?: string[] }
   | { key: string; label: string; type: "int" | "price" | "date" }
   | { key: string; label: string; type: "select"; options: [value: string, label: string][]; omit?: string }
-  | { key: string; label: string; type: "lines" | "bool" | "boardRef" | "keycapRef" | "installations" }
+  | { key: string; label: string; type: "lines" | "bool" | "boardRef" | "keycapRef" | "installations" | "kitPrices" }
   | { key: string; label: string; type: "checks"; options: string[] };
 
 export interface KindDef {
@@ -64,7 +64,7 @@ export const KINDS: Record<Kind, KindDef> = {
     label: "Keycap-Sets",
     singular: "Keycap-Set",
     ownerType: "keycapSet",
-    columns: ["name", "manufacturer", "profile", "material", "status"],
+    columns: ["name", "manufacturer", "profile", "material", "status", "purchasePrice", "kitPrices"],
     fields: [
       { key: "name", label: "Name", type: "text", required: true },
       { key: "manufacturer", label: "Hersteller", type: "text" },
@@ -72,6 +72,9 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: "material", label: "Material", type: "text" },
       { key: "status", label: "Status", type: "text", list: "keycapStatuses" },
       { key: "kits", label: "Kits (eine Zeile je Kit)", type: "lines" },
+      // Price of the set itself; kits bought in addition have their own price, keyed by kit name.
+      { key: "purchasePrice", label: "Preis (EUR)", type: "price" },
+      { key: "kitPrices", label: "Kit-Preise (EUR)", type: "kitPrices" },
       ...source,
       { key: "notes", label: "Notizen", type: "textarea" },
     ],
@@ -97,7 +100,7 @@ export const KINDS: Record<Kind, KindDef> = {
     label: "Switches",
     singular: "Switch",
     ownerType: "switchSet",
-    columns: ["name", "switchType", "operatingForce", "pins", "quantity"],
+    columns: ["name", "switchType", "operatingForce", "pins", "quantity", "pricePer10"],
     fields: [
       { key: "name", label: "Name", type: "text", required: true },
       { key: "switchType", label: "Typ", type: "text" },
@@ -114,6 +117,7 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: "ledDiffuser", label: "LED-Diffusor", type: "bool" },
       { key: "factoryLubed", label: "Factory Lubed", type: "bool" },
       { key: "quantity", label: "Gesamtbestand", type: "int" },
+      { key: "pricePer10", label: "Preis je 10 Stück (EUR)", type: "price" },
       { key: "installations", label: "Verbaut in", type: "installations" },
       { key: "notes", label: "Notizen", type: "textarea" },
     ],
@@ -147,6 +151,9 @@ export const KINDS: Record<Kind, KindDef> = {
     ],
   },
 };
+
+// The kind's price field, if it has one.
+export const priceKey = (kind: Kind): string | undefined => KINDS[kind].fields.find((f) => f.type === "price")?.key;
 
 export const KIND_ORDER: Kind[] = ["boards", "keycapSets", "artisanSets", "switchSets", "pcbs"];
 
@@ -201,6 +208,7 @@ export const SECTIONS: Record<Kind, [title: string, keys: string[]][]> = {
   keycapSets: [
     ["Basisdaten", ["name", "manufacturer", "profile", "material", "status", "sourceShop", "sourceUrl"]],
     ["Set-Inhalt", ["kits"]],
+    ["Kauf", ["purchasePrice", "kitPrices"]],
     ["Notizen", ["notes"]],
   ],
   artisanSets: [
@@ -211,7 +219,7 @@ export const SECTIONS: Record<Kind, [title: string, keys: string[]][]> = {
   ],
   switchSets: [
     ["Basisdaten", ["name"]],
-    ["Switch", ["switchType", "pins", "quantity", "ledDiffuser", "factoryLubed"]],
+    ["Switch", ["switchType", "pins", "quantity", "pricePer10", "ledDiffuser", "factoryLubed"]],
     ["Materialien", ["topHousingMaterial", "bottomHousingMaterial", "stemMaterial", "springLength", "springType"]],
     ["Wege und Kräfte", ["preTravel", "totalTravel", "operatingForce", "bottomOutForce"]],
     ["Installationen", ["installations"]],
