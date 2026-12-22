@@ -26,8 +26,9 @@ try {
   await app.js(`document.querySelector('[data-action="report-print"]').click()`); await wait(300);
   await app.js(`setTimeout(() => { document.querySelector('#report-scope input[name="images"]').click(); document.querySelector('#report-scope button[value="ok"]').click(); }, 0)`); await wait(4000);
   shot("print"); console.log(ps("Windows-List"));
-  check("print without photos", await within(app.js(`(() => { const p = document.querySelector("#print"); return p.textContent.includes("Filter: Status: Verkauft") && !p.querySelector("th.photo"); })()`)) === true);
+  // The page does not answer while the print dialog is open: close it first, then read what was printed.
   ps("[System.Windows.Forms.SendKeys]::SendWait('{ESC}')"); await wait(2000);
+  check("print without photos", await within(app.js(`(() => { const p = document.querySelector("#print"); return p.textContent.includes("Filter: Status: Verkauft") && !p.querySelector("th.photo"); })()`)) === true);
   check("app answers after the print dialog", await within(app.js("1 + 1")) === 2);
   await app.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); try { shot("error"); console.log(ps("Windows-List")); } catch {} }
