@@ -64,6 +64,8 @@ tr.selected { background: var(--sel); }
 .tag { background: var(--sel); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .list.wide { grid-column: 2 / -1; border-right: 0; }
 .empty { color: var(--muted); padding: 24px; text-align: center; }
+.empty button { margin-top: 12px; }
+.empty button:not(.primary) { color: var(--text); }
 
 body.working, body.working * { cursor: progress; }
 .editor { overflow: auto; padding: 12px 16px 32px; }
