@@ -302,9 +302,10 @@ fn read_limited(entry: &mut impl Read, limit: u64) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
-/// Validates a backup completely, then replaces Current with it.
-/// The previous Current is moved to Backups/before-import-<millis>.
-pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
+type Backup = (zip::ZipArchive<File>, Value, Vec<u8>, u64);
+
+/// Opens a backup and checks its manifest. Returns the archive, the manifest, its bytes and the file size.
+fn open_backup(src: &Path) -> Result<Backup, String> {
     let size = fs::metadata(src).map_err(|e| e.to_string())?.len();
     if size == 0 || size > MAX_ARCHIVE_BYTES {
         return Err("Die Datei ist leer oder größer als 4 GiB.".into());
@@ -324,25 +325,52 @@ pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
     };
     let manifest: Value = serde_json::from_slice(&manifest_data).map_err(|e| format!("manifest.json ist ungültig: {e}"))?;
     validate_manifest(&manifest)?;
+    Ok((archive, manifest, manifest_data, size))
+}
 
+/// Reads and checks every photo of a backup and hands it to `keep`.
+fn backup_photos(archive: &mut zip::ZipArchive<File>, manifest: &Value, mut keep: impl FnMut(&str, &[u8]) -> Result<(), String>) -> Result<(), String> {
+    let mut total = 0u64;
+    for p in manifest.get("photos").and_then(Value::as_array).into_iter().flatten() {
+        let name = photo_file_name(p)?;
+        let mut entry = archive.by_name(&format!("photos/{name}")).map_err(|_| format!("Fotodatei „{name}“ fehlt im Backup."))?;
+        let data = read_limited(&mut entry, MAX_PHOTO_BYTES)?;
+        total += data.len() as u64;
+        if total > MAX_PHOTO_TOTAL_BYTES {
+            return Err("Die Fotos überschreiten zusammen 4 GiB.".into());
+        }
+        let declared = p.get("type").and_then(Value::as_str).unwrap_or("");
+        if sniff_image(&data).map(|(mime, _)| mime) != Some(declared) {
+            return Err(format!("„{name}“ ist kein Bild vom angegebenen Typ."));
+        }
+        keep(&name, &data)?;
+    }
+    Ok(())
+}
+
+/// Checks a backup as completely as a restore would, without changing anything, and tells what it holds.
+pub fn inspect_zip(src: &Path) -> Result<Value, String> {
+    let (mut archive, manifest, _, size) = open_backup(src)?;
+    backup_photos(&mut archive, &manifest, |_, _| Ok(()))?;
+    let count = |key: &str| manifest.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let meta = manifest.get("meta");
+    Ok(json!({
+        "boards": count("boards"), "keycapSets": count("keycapSets"), "artisanSets": count("artisanSets"),
+        "switchSets": count("switchSets"), "pcbs": count("pcbs"), "photos": count("photos"),
+        "version": meta.and_then(|m| m.get("version")).and_then(Value::as_str),
+        "createdAt": meta.and_then(|m| m.get("exportedAt").or_else(|| m.get("updatedAt"))).and_then(Value::as_i64),
+        "bytes": size,
+    }))
+}
+
+/// Validates a backup completely, then replaces Current with it.
+/// The previous Current is moved to Backups/before-import-<millis>.
+pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
+    let (mut archive, manifest, manifest_data, _) = open_backup(src)?;
     let staging = root.join(format!("import-staging-{}", now_ms()));
     let result = (|| {
         fs::create_dir_all(staging.join("photos")).map_err(|e| e.to_string())?;
-        let mut total = 0u64;
-        for p in manifest.get("photos").and_then(Value::as_array).into_iter().flatten() {
-            let name = photo_file_name(p)?;
-            let mut entry = archive.by_name(&format!("photos/{name}")).map_err(|_| format!("Fotodatei „{name}“ fehlt im Backup."))?;
-            let data = read_limited(&mut entry, MAX_PHOTO_BYTES)?;
-            total += data.len() as u64;
-            if total > MAX_PHOTO_TOTAL_BYTES {
-                return Err("Die Fotos überschreiten zusammen 4 GiB.".into());
-            }
-            let declared = p.get("type").and_then(Value::as_str).unwrap_or("");
-            if sniff_image(&data).map(|(mime, _)| mime) != Some(declared) {
-                return Err(format!("„{name}“ ist kein Bild vom angegebenen Typ."));
-            }
-            fs::write(staging.join("photos").join(&name), &data).map_err(|e| e.to_string())?;
-        }
+        backup_photos(&mut archive, &manifest, |name, data| fs::write(staging.join("photos").join(name), data).map_err(|e| e.to_string()))?;
         write_atomic(&staging.join("manifest.json"), &manifest_data)?;
 
         let current = current_dir(root);
@@ -852,5 +880,31 @@ mod tests {
         let mut left: Vec<_> = fs::read_dir(&backups).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
         left.sort();
         assert_eq!(left, ["auto-1.zip", "mine.zip.partial"]);
+    }
+
+    #[test]
+    fn inspecting_a_backup_tells_its_content_and_changes_nothing() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut m = empty_manifest();
+        m["boards"] = json!([{ "id": "b1", "name": "One", "photoIds": [] }, { "id": "b2", "name": "Two", "photoIds": [] }]);
+        save(a.path(), m).unwrap();
+        add_photo_data(a.path(), PNG, "p.png", "board", "b1").map(|rec| {
+            let mut m = load(a.path()).unwrap();
+            m["photos"] = json!([rec]);
+            save(a.path(), m).unwrap();
+        }).unwrap();
+        let zip = b.path().join("b.zip");
+        export_zip(a.path(), &zip).unwrap();
+        let info = inspect_zip(&zip).unwrap();
+        assert_eq!((info["boards"].as_u64(), info["photos"].as_u64(), info["pcbs"].as_u64()), (Some(2), Some(1), Some(0)));
+        assert!(info["createdAt"].as_i64().unwrap() > 0 && info["bytes"].as_u64().unwrap() > 0);
+        assert!(!current_dir(b.path()).exists(), "nothing was restored");
+        // A damaged photo is found before anything is replaced.
+        let mut bad = zip::ZipWriter::new(File::create(b.path().join("bad.zip")).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        bad.start_file("manifest.json", opts).unwrap();
+        bad.write_all(&fs::read(manifest_path(a.path())).unwrap()).unwrap();
+        bad.finish().unwrap();
+        assert!(inspect_zip(&b.path().join("bad.zip")).unwrap_err().contains("fehlt im Backup"));
     }
 }

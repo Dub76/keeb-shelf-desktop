@@ -293,6 +293,12 @@ fn export_zip(data: State<Data>, local: State<Local>, dest: String) -> Result<bo
     with_root(&data, |r| { folder::check(r, &local.0)?; store::export_zip(r, Path::new(&dest)) })
 }
 
+/// Checks a backup before a restore. Async: reading all photos of a large backup takes a while.
+#[tauri::command(async)]
+fn inspect_backup(src: String) -> Result<Value, String> {
+    no_panic(|| store::inspect_zip(Path::new(&src)))
+}
+
 #[tauri::command]
 fn import_zip(data: State<Data>, seen: State<Seen>, src: String) -> Result<Value, String> {
     with_root(&data, |r| {
@@ -360,7 +366,7 @@ fn main() {
             std::thread::spawn(move || start_backup(&handle));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip, download_update, install_update, folder_info, claim_data_folder, switch_data_folder])
+        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, inspect_backup, import_zip, download_update, install_update, folder_info, claim_data_folder, switch_data_folder])
         .build(tauri::generate_context!())
         .expect("error while running Keeb Shelf")
         .run(|app, event| {
