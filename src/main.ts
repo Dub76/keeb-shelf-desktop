@@ -7,7 +7,7 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { duplicateItem, KINDS, KIND_ORDER, newItem, type Field, type Kind } from "./fields.ts";
+import { duplicateItem, KINDS, KIND_ORDER, newItem, SECTIONS, type Field, type Kind } from "./fields.ts";
 import { statistics, type Bucket } from "./stats.ts";
 import { csvFileName, exportCsv, previewCsv } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
@@ -1325,7 +1325,8 @@ function renderEditor(): string {
         <button class="primary" data-action="save" title="${t("Strg+S / ⌘S")}" ${state.dirty && !state.busy ? "" : "disabled"}>${t("Speichern")}</button>
       </div></header>
     ${mounted}${pcbHint}
-    <form class="fields" onsubmit="return false">${def.fields.map((f) => `<div class="field ${f.type}">${renderField(f, d)}</div>`).join("")}</form>
+    <form class="fields" onsubmit="return false">${SECTIONS[state.kind].map(([title, keys]) => `<h3 class="group">${esc(t(title))}</h3>`
+      + keys.map((key) => def.fields.find((f) => f.key === key)!).map((f) => `<div class="field ${f.type}">${renderField(f, d)}</div>`).join("")).join("")}</form>
     <h3>${t("Fotos")}</h3>
     <div class="photos">${photos.map((p, n) => `<figure class="${p.id === d.mainPhotoId ? "main" : ""}" data-photo-id="${esc(p.id)}" draggable="true">
         <img data-photo="${esc(p.id)}" alt="${esc(p.name)}" role="button" tabindex="0" draggable="false" title="${t("Foto groß ansehen")}" />
