@@ -9,8 +9,11 @@ type Item = Record<string, any>;
 export type Value = string | number | { date: number } | { url: string };
 export interface Column { title: string; width: number; pdf: boolean }
 export interface Row { id: string; values: Value[]; mainPhotoId?: string }
-export interface Section { kind: Kind; title: string; columns: Column[]; rows: Row[] }
-export interface Report { createdAt: number; appVersion: string; sections: Section[] }
+// filter: the filters of the section in words, "" without filters.
+export interface Section { kind: Kind; title: string; columns: Column[]; rows: Row[]; filter: string }
+export interface Report { createdAt: number; appVersion: string; sections: Section[]; filtered: boolean }
+// The entries of a section as the list shows them, and its filters in words.
+export type Pick = (kind: Kind, list: Item[]) => { rows: Item[]; filter: string };
 
 const STATUS: Record<string, string> = { owned: "Vorhanden", ordered: "Bestellt", sold: "Verkauft", wishlist: "Wunschliste" };
 const MAX_TEXT = 20_000;
@@ -104,18 +107,24 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
   }
 }
 
-export function buildReport(m: Manifest, kinds: Kind[] = KIND_ORDER, createdAt = Date.now(), appVersion = ""): Report {
-  const sections = kinds.map((kind) => ({
-    kind,
-    title: t(KINDS[kind].label),
-    columns: COLUMNS[kind].map((c) => ({ ...c, title: t(c.title) })),
-    rows: [...((m[kind] as Item[] | undefined) ?? [])].sort(byName).map((i) => ({
-      id: s(i.id),
-      values: values(kind, i, m).map((v) => (typeof v === "string" && v.length > MAX_TEXT ? v.slice(0, MAX_TEXT) : v)),
-      mainPhotoId: i.mainPhotoId,
-    })),
-  }));
-  return { createdAt, appVersion, sections };
+// Without pick all entries, sorted by name; with pick only those of the current filters, like the macOS option.
+export function buildReport(m: Manifest, kinds: Kind[] = KIND_ORDER, createdAt = Date.now(), appVersion = "", pick?: Pick): Report {
+  const sections = kinds.map((kind) => {
+    const list = (m[kind] as Item[] | undefined) ?? [];
+    const { rows, filter } = pick ? pick(kind, list) : { rows: [...list].sort(byName), filter: "" };
+    return {
+      kind,
+      title: t(KINDS[kind].label),
+      filter,
+      columns: COLUMNS[kind].map((c) => ({ ...c, title: t(c.title) })),
+      rows: rows.map((i) => ({
+        id: s(i.id),
+        values: values(kind, i, m).map((v) => (typeof v === "string" && v.length > MAX_TEXT ? v.slice(0, MAX_TEXT) : v)),
+        mainPhotoId: i.mainPhotoId,
+      })),
+    };
+  });
+  return { createdAt, appVersion, sections, filtered: !!pick };
 }
 
 export interface Detail { label: string; value: string }
@@ -129,6 +138,10 @@ export function details(kind: Kind, i: Item, m: Manifest): Detail[] {
     const value = typeof v === "object" ? ("date" in v ? (c.title === "Geändert" ? dateTime(v.date) : shortDate(v.date)) : v.url) : String(v);
     return value ? [{ label: t(c.title), value }] : [];
   });
+}
+
+function filterLabel(r: Report): string {
+  return r.filtered ? t("Angewendet") : t("Nicht angewendet");
 }
 
 function scopeLabel(r: Report): string {
@@ -195,8 +208,10 @@ function summarySheet(r: Report): string {
     row(4, [str("A4", t("Erstellt"), 3), str("B4", dateTime(r.createdAt), 4)]),
     row(5, [str("A5", "App-Version", 3), str("B5", r.appVersion, 5)]),
     row(6, [str("A6", t("Umfang"), 3), str("B6", scopeLabel(r), 4)]),
-    row(8, [str("A8", t("Bereich"), 3), str("B8", t("Einträge"), 3)]),
-    ...r.sections.map((sec, i) => row(9 + i, [str(`A${9 + i}`, sec.title, i % 2 ? 5 : 4), numCell(`B${9 + i}`, sec.rows.length, 8)])),
+    row(7, [str("A7", t("Filter"), 3), str("B7", filterLabel(r), 4)]),
+    row(8, [str("A8", t("Bereich"), 3), str("B8", t("Einträge"), 3), ...(r.filtered ? [str("C8", t("Filter"), 3)] : [])]),
+    ...r.sections.map((sec, i) => row(9 + i, [str(`A${9 + i}`, sec.title, i % 2 ? 5 : 4), numCell(`B${9 + i}`, sec.rows.length, 8),
+      ...(r.filtered ? [str(`C${9 + i}`, sec.filter || t("Keine"), i % 2 ? 5 : 4)] : [])])),
     row(10 + r.sections.length, [str(`A${10 + r.sections.length}`, t("Gesamt"), 3), numCell(`B${10 + r.sections.length}`, total, 3)]),
   ];
   return sheet([24, 18, 40], rows, ["A1:C1", "A2:C2"]);
@@ -296,25 +311,25 @@ export function xlsxEntries(r: Report): [string, string][] {
 
 const MAX_IMAGES = 200;
 
-// HTML for the print dialog; photoSrc gives the URL of a photo id, or undefined.
-export function printHtml(r: Report, photoSrc: (photoId: string) => string | undefined): string {
+// HTML for the print dialog; photoSrc gives the URL of a photo id, or undefined. Null: no photo column.
+export function printHtml(r: Report, photoSrc: ((photoId: string) => string | undefined) | null): string {
   const total = r.sections.reduce((n, sec) => n + sec.rows.length, 0);
   let images = 0;
   const cover = `<section class="cover"><header><h1>Keeb Shelf</h1><p>${t("Bestandsbericht")}</p></header>
     <dl><dt>${t("Erstellt")}</dt><dd>${xmlEscape(dateTime(r.createdAt))}</dd><dt>App-Version</dt><dd>${xmlEscape(r.appVersion)}</dd>
-    <dt>${t("Umfang")}</dt><dd>${xmlEscape(scopeLabel(r))}</dd></dl>
+    <dt>${t("Umfang")}</dt><dd>${xmlEscape(scopeLabel(r))}</dd><dt>${t("Filter")}</dt><dd>${xmlEscape(filterLabel(r))}</dd></dl>
     <p class="total">${t("{0} Einträge", total)}</p>
     <ul>${r.sections.map((sec) => `<li>${xmlEscape(sec.title)}: ${sec.rows.length}</li>`).join("")}</ul></section>`;
   const sections = r.sections.map((sec) => {
     const shown = sec.columns.map((c, i) => ({ ...c, i })).filter((c) => c.pdf);
     const sum = shown.reduce((n, c) => n + c.width, 0);
-    const head = `<tr><th class="photo">${t("Foto")}</th>${shown.map((c) => `<th style="width:${((c.width / sum) * 100).toFixed(1)}%">${xmlEscape(c.title)}</th>`).join("")}</tr>`;
+    const head = `<tr>${photoSrc ? `<th class="photo">${t("Foto")}</th>` : ""}${shown.map((c) => `<th style="width:${((c.width / sum) * 100).toFixed(1)}%">${xmlEscape(c.title)}</th>`).join("")}</tr>`;
     const body = sec.rows.map((row) => {
-      const src = row.mainPhotoId && images < MAX_IMAGES ? photoSrc(row.mainPhotoId) : undefined;
+      const src = photoSrc && row.mainPhotoId && images < MAX_IMAGES ? photoSrc(row.mainPhotoId) : undefined;
       if (src) images++;
-      return `<tr><td class="photo">${src ? `<img src="${xmlEscape(src)}" alt="">` : ""}</td>${shown.map((c) => `<td>${xmlEscape(display(row.values[c.i]))}</td>`).join("")}</tr>`;
+      return `<tr>${photoSrc ? `<td class="photo">${src ? `<img src="${xmlEscape(src)}" alt="">` : ""}</td>` : ""}${shown.map((c) => `<td>${xmlEscape(display(row.values[c.i]))}</td>`).join("")}</tr>`;
     }).join("");
-    return `<section class="report-section"><h2>${xmlEscape(sec.title)}</h2><p class="meta">${t("{0} Einträge", sec.rows.length)}</p>
+    return `<section class="report-section"><h2>${xmlEscape(sec.title)}</h2><p class="meta">${t("{0} Einträge", sec.rows.length)}${sec.filter ? ` · ${xmlEscape(t("Filter: {0}", sec.filter))}` : ""}</p>
       ${sec.rows.length ? `<table><thead>${head}</thead><tbody>${body}</tbody></table>` : `<p class="meta">${t("Keine Einträge in diesem Bereich.")}</p>`}</section>`;
   }).join("");
   return cover + sections;
