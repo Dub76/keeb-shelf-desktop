@@ -56,7 +56,7 @@ test("switching language changes texts, numbers and dates", () => {
 test("German messages from the Rust side have English entries and are translated", () => {
   // JSON values written into the manifest ("key": "…") stay German like in the Mac app.
   const messages = new Set<string>();
-  for (const f of ["store.rs", "main.rs", "download.rs", "update.rs"]) {
+  for (const f of ["store.rs", "main.rs", "download.rs", "update.rs", "folder.rs"]) {
     const code = readFileSync(new URL(`../src-tauri/src/${f}`, import.meta.url), "utf8").split("#[cfg(test)]")[0];
     for (const m of code.matchAll(/(?<!": )"((?:[A-ZÄÖÜ„]|manifest\.json )[^"\n]*[.}])"/g)) {
       let i = 0;

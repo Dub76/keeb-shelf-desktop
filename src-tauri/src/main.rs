@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod download;
+mod folder;
 mod gps;
 mod heic;
 #[cfg(target_os = "linux")]
@@ -15,8 +16,14 @@ use std::sync::Mutex;
 use tauri::{Manager, State};
 use tauri_plugin_window_state::StateFlags;
 
-/// One lock for every command that touches the data directory.
+/// Folder of the collection. One lock for every command that touches it.
 struct Data(Mutex<PathBuf>);
+
+/// App folder of this computer: settings, automatic backups and, unless another folder was chosen, the collection.
+struct Local(PathBuf);
+
+/// Content of the manifest in a chosen data folder when this app last read or wrote it.
+struct Seen(Mutex<Option<Vec<u8>>>);
 
 /// Outcome of the last automatic or manual backup: an error message or None.
 struct BackupError(Mutex<Option<String>>);
@@ -39,41 +46,94 @@ fn with_root<T>(data: &State<Data>, f: impl FnOnce(&Path) -> Result<T, String>) 
 
 /// For slow photo conversion: does not hold the lock, so the other commands on the main thread never wait
 /// for it. Safe because a new photo is written under a new name and the page blocks imports meanwhile.
-fn with_root_unlocked<T>(data: &State<Data>, f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
-    let root = with_root(data, |r| Ok(r.to_path_buf()))?;
+fn with_root_unlocked<T>(data: &State<Data>, local: &State<Local>, f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    let root = with_root(data, |r| folder::check(r, &local.0).map(|_| r.to_path_buf()))?;
     no_panic(|| f(&root))
 }
 
-#[tauri::command]
-fn load(data: State<Data>) -> Result<Value, String> {
-    with_root(&data, store::load)
+fn remember(seen: &State<Seen>, root: &Path) -> Result<(), String> {
+    *seen.0.lock().map_err(|_| "Interner Sperrfehler.")? = std::fs::read(store::manifest_path(root)).ok();
+    Ok(())
 }
 
 #[tauri::command]
-fn save(data: State<Data>, manifest: Value) -> Result<(), String> {
-    with_root(&data, |r| store::save(r, manifest))
+fn load(data: State<Data>, local: State<Local>, seen: State<Seen>) -> Result<Value, String> {
+    with_root(&data, |r| {
+        folder::check(r, &local.0)?;
+        remember(&seen, r)?;
+        store::load(r)
+    })
+}
+
+#[tauri::command]
+fn save(data: State<Data>, local: State<Local>, seen: State<Seen>, manifest: Value) -> Result<(), String> {
+    with_root(&data, |r| {
+        folder::check(r, &local.0)?;
+        // In a shared folder another computer may have saved meanwhile; never overwrite that.
+        if r != local.0 && std::fs::read(store::manifest_path(r)).ok() != *seen.0.lock().map_err(|_| "Interner Sperrfehler.")? {
+            return Err("Die Sammlung wurde inzwischen auf einem anderen Computer geändert.".into());
+        }
+        store::save(r, manifest)?;
+        remember(&seen, r)
+    })
+}
+
+/// The folder in use (no path) or a candidate: does it hold a collection, who else has it open?
+#[tauri::command]
+fn folder_info(data: State<Data>, local: State<Local>, path: Option<String>) -> Result<Value, String> {
+    with_root(&data, |r| {
+        let folder = path.map(PathBuf::from).unwrap_or_else(|| r.to_path_buf());
+        Ok(serde_json::json!({
+            "hasCollection": store::manifest_path(&folder).is_file(),
+            "holder": if folder == local.0 { None } else { folder::other_holder(&folder, &local.0) },
+        }))
+    })
+}
+
+#[tauri::command]
+fn claim_data_folder(data: State<Data>, local: State<Local>) -> Result<(), String> {
+    with_root(&data, |r| { folder::claim(r, &local.0); Ok(()) })
+}
+
+/// Switches to another data folder; without a path back to the app folder of this computer.
+#[tauri::command(async)]
+fn switch_data_folder(app: tauri::AppHandle, data: State<Data>, local: State<Local>, path: Option<String>) -> Result<(), String> {
+    let mut root = data.0.lock().map_err(|_| "Interner Sperrfehler.")?;
+    no_panic(|| {
+        let target = path.map_or_else(|| local.0.clone(), PathBuf::from);
+        folder::switch(&root, &target, &local.0, store::now_ms())?;
+        folder::release(&root, &local.0);
+        *root = folder::data_folder(&local.0);
+        folder::claim(&root, &local.0);
+        allow_photos(&app, &root)
+    })
+}
+
+/// Lets the page show the photos of a chosen folder; the app folder is allowed in tauri.conf.json.
+fn allow_photos(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
+    app.asset_protocol_scope().allow_directory(store::photos_dir(root), false).map_err(|e| e.to_string())
 }
 
 // Async: runs off the main thread, so converting a large HEIC photo does not freeze the window.
 #[tauri::command(async)]
-fn add_photo(data: State<Data>, path: String, owner_type: String, owner_id: String) -> Result<Value, String> {
-    with_root_unlocked(&data, |r| store::add_photo(r, Path::new(&path), &owner_type, &owner_id))
+fn add_photo(data: State<Data>, local: State<Local>, path: String, owner_type: String, owner_id: String) -> Result<Value, String> {
+    with_root_unlocked(&data, &local, |r| store::add_photo(r, Path::new(&path), &owner_type, &owner_id))
 }
 
 /// Downloads one image of an imported entry. The page asks the user first.
 #[tauri::command(async)]
-fn add_photo_url(data: State<Data>, url: String, name: String, owner_type: String, owner_id: String) -> Result<Value, String> {
-    with_root_unlocked(&data, |r| store::add_photo_data(r, &download::image(&url, store::MAX_PHOTO_BYTES)?, &name, &owner_type, &owner_id))
+fn add_photo_url(data: State<Data>, local: State<Local>, url: String, name: String, owner_type: String, owner_id: String) -> Result<Value, String> {
+    with_root_unlocked(&data, &local, |r| store::add_photo_data(r, &download::image(&url, store::MAX_PHOTO_BYTES)?, &name, &owner_type, &owner_id))
 }
 
 /// Image bytes pasted from the clipboard, sent as raw body; owner and name come as headers.
 #[tauri::command(async)]
-fn add_photo_data(data: State<Data>, request: tauri::ipc::Request) -> Result<Value, String> {
+fn add_photo_data(data: State<Data>, local: State<Local>, request: tauri::ipc::Request) -> Result<Value, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Ungültiger Eintrag für das Foto.".into());
     };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    with_root_unlocked(&data, |r| store::add_photo_data(r, bytes, &header("x-name"), &header("x-owner-type"), &header("x-owner-id")))
+    with_root_unlocked(&data, &local, |r| store::add_photo_data(r, bytes, &header("x-name"), &header("x-owner-type"), &header("x-owner-id")))
 }
 
 /// Paths of files copied in the Windows Explorer (CF_HDROP) or a Linux file manager: the webview
@@ -149,11 +209,14 @@ fn photos_dir(data: State<Data>) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn backup_status(data: State<Data>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<Value, String> {
+fn backup_status(data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<Value, String> {
     let mirror_error = mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())?.clone();
     let backup_error = error.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())?.clone();
-    with_root(&data, |r| {
+    with_root(&data, |root| {
+        let r = &local.0;
         Ok(serde_json::json!({
+            "dataFolder": root,
+            "local": root == r,
             "entries": store::auto_backups(r).iter().map(|(ms, path)| serde_json::json!({ "createdAt": ms, "path": path })).collect::<Vec<_>>(),
             "automatic": store::automatic_backups(r),
             "dir": store::auto_backups_dir(r),
@@ -166,28 +229,29 @@ fn backup_status(data: State<Data>, error: State<BackupError>, mirror: State<Mir
 
 /// Sets or clears the second backup location and copies the automatic backups there right away.
 #[tauri::command]
-fn set_backup_mirror(data: State<Data>, error: State<BackupError>, mirror: State<MirrorError>, path: Option<String>) -> Result<Value, String> {
-    let result = with_root(&data, |r| {
+fn set_backup_mirror(data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>, path: Option<String>) -> Result<Value, String> {
+    let result = with_root(&data, |_| {
+        let r = &local.0;
         store::set_backup_mirror(r, path.as_deref().map(Path::new))?;
         store::sync_backup_mirror(r)
     });
     *mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = result.err();
-    backup_status(data, error, mirror)
+    backup_status(data, local, error, mirror)
 }
 
 /// Backs up right away, at any age of the newest backup. Returns false if nothing changed since then.
 #[tauri::command(async)]
-fn backup_now(data: State<Data>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<bool, String> {
-    let result = with_root(&data, |r| store::auto_backup(r, store::now_ms(), true));
+fn backup_now(data: State<Data>, local: State<Local>, error: State<BackupError>, mirror: State<MirrorError>) -> Result<bool, String> {
+    let result = with_root(&data, |r| { folder::check(r, &local.0)?; store::auto_backup(r, &local.0, store::now_ms(), true) });
     *error.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = result.clone().err();
-    let mirrored = with_root(&data, store::sync_backup_mirror);
+    let mirrored = with_root(&data, |_| store::sync_backup_mirror(&local.0));
     *mirror.0.lock().map_err(|_| "Interner Sperrfehler.".to_string())? = mirrored.err();
     result
 }
 
 #[tauri::command]
-fn set_automatic_backups(data: State<Data>, enabled: bool) -> Result<(), String> {
-    with_root(&data, |r| store::set_automatic_backups(r, enabled))
+fn set_automatic_backups(data: State<Data>, local: State<Local>, enabled: bool) -> Result<(), String> {
+    with_root(&data, |_| store::set_automatic_backups(&local.0, enabled))
 }
 
 /// CSV files chosen in a file dialog. 10 MiB is far above any real collection.
@@ -219,13 +283,20 @@ fn print_report(window: tauri::WebviewWindow) -> Result<(), String> {
 
 /// Returns whether the macOS app can read the backup.
 #[tauri::command]
-fn export_zip(data: State<Data>, dest: String) -> Result<bool, String> {
-    with_root(&data, |r| store::export_zip(r, Path::new(&dest)))
+fn export_zip(data: State<Data>, local: State<Local>, dest: String) -> Result<bool, String> {
+    with_root(&data, |r| { folder::check(r, &local.0)?; store::export_zip(r, Path::new(&dest)) })
 }
 
 #[tauri::command]
-fn import_zip(data: State<Data>, src: String) -> Result<Value, String> {
-    with_root(&data, |r| store::import_zip(r, Path::new(&src)))
+fn import_zip(data: State<Data>, seen: State<Seen>, src: String) -> Result<Value, String> {
+    with_root(&data, |r| {
+        if !r.is_dir() {
+            return Err("Der Datenordner ist nicht erreichbar oder noch nicht synchronisiert.".into());
+        }
+        let manifest = store::import_zip(r, Path::new(&src))?;
+        remember(&seen, r)?;
+        Ok(manifest)
+    })
 }
 
 fn main() {
@@ -244,22 +315,38 @@ fn main() {
         // Size and position of the window are kept, as macOS does for the Mac app.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .setup(|app| {
-            let root = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&root)?;
+            let local = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&local)?;
+            let root = folder::data_folder(&local);
+            if root != local {
+                let _ = allow_photos(app.handle(), &root);
+            }
             // A failed backup must not keep the app from starting; the sidebar shows the error.
-            let error = no_panic(|| if store::automatic_backups(&root) { store::auto_backup(&root, store::now_ms(), false) } else { Ok(false) }).err();
+            let error = no_panic(|| if store::automatic_backups(&local) { store::auto_backup(&root, &local, store::now_ms(), false) } else { Ok(false) }).err();
             // After the backup, so a backup still has every file; failures only leave extra files.
-            let _ = no_panic(|| store::prune_orphan_photos(&root));
-            let mirror_error = no_panic(|| store::sync_backup_mirror(&root)).err();
+            // Never in a shared folder: photos of the other computer can arrive before its manifest does.
+            if root == local {
+                let _ = no_panic(|| store::prune_orphan_photos(&root));
+            }
+            let mirror_error = no_panic(|| store::sync_backup_mirror(&local)).err();
             app.manage(Installer(Mutex::new(None)));
             app.manage(BackupError(Mutex::new(error)));
             app.manage(MirrorError(Mutex::new(mirror_error)));
             app.manage(Data(Mutex::new(root)));
+            app.manage(Seen(Mutex::new(None)));
+            app.manage(Local(local));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip, download_update, install_update])
-        .run(tauri::generate_context!())
-        .expect("error while running Keeb Shelf");
+        .invoke_handler(tauri::generate_handler![load, save, add_photo, add_photo_url, add_photo_data, clipboard_files, clipboard_image, remove_photo_file, photos_dir, backup_status, set_backup_mirror, backup_now, set_automatic_backups, copy_text, read_text_file, write_text_file, write_xlsx, print_report, export_zip, import_zip, download_update, install_update, folder_info, claim_data_folder, switch_data_folder])
+        .build(tauri::generate_context!())
+        .expect("error while running Keeb Shelf")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(root) = app.state::<Data>().0.lock() {
+                    folder::release(&root, &app.state::<Local>().0);
+                }
+            }
+        });
 }
 
 #[cfg(test)]
