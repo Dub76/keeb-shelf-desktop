@@ -158,7 +158,7 @@ legend { color: var(--muted); font-size: 12px; }
   body { background: #fff; color: var(--text); font-size: 9px; }
   #app { display: none; }
   #print { display: block; }
-  .cover header { background: #102b46; color: #fff; padding: 28px 24px; margin: -12mm -12mm 24px; }
+  .cover header { background: #102b46; color: #fff; padding: 28px 24px; margin: 0 0 24px; border-radius: 4px; }
   .cover h1 { font-size: 34px; margin: 0; }
   .cover header p { font-size: 22px; margin: 6px 0 0; opacity: .88; }
   .cover dl { display: grid; grid-template-columns: 120px 1fr; gap: 10px; font-size: 11px; }
