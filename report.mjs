@@ -21,10 +21,14 @@ try {
   const summary = readFileSync(join(out, "xl", "worksheets", "sheet1.xml"), "utf8"), boards = readFileSync(join(out, "xl", "worksheets", "sheet2.xml"), "utf8");
   check("summary names the filter", summary.includes("Angewendet") && summary.includes("Status: Verkauft"));
   check("only the filtered board", boards.includes("Alpha") && !boards.includes("Beta"));
-  await app.js(`window.__TAURI_INTERNALS__.invoke = ((orig) => (cmd, ...a) => cmd === "print_report" ? Promise.resolve() : orig(cmd, ...a))(window.__TAURI_INTERNALS__.invoke)`);
+  // The real print dialog opens; while it is open the page may not answer, so every call has a time limit.
+  const within = (p, s = 10) => Promise.race([p, wait(s * 1000).then(() => "timeout")]);
   await app.js(`document.querySelector('[data-action="report-print"]').click()`); await wait(300);
-  await app.js(`document.querySelector('#report-scope input[name="images"]').click(); document.querySelector('#report-scope button[value="ok"]').click()`); await wait(1000);
-  check("print without photos", await app.js(`(() => { const p = document.querySelector("#print"); return p.textContent.includes("Filter: Status: Verkauft") && !p.querySelector("th.photo"); })()`));
+  await app.js(`setTimeout(() => { document.querySelector('#report-scope input[name="images"]').click(); document.querySelector('#report-scope button[value="ok"]').click(); }, 0)`); await wait(4000);
+  shot("print"); console.log(ps("Windows-List"));
+  check("print without photos", await within(app.js(`(() => { const p = document.querySelector("#print"); return p.textContent.includes("Filter: Status: Verkauft") && !p.querySelector("th.photo"); })()`)) === true);
+  ps("[System.Windows.Forms.SendKeys]::SendWait('{ESC}')"); await wait(2000);
+  check("app answers after the print dialog", await within(app.js("1 + 1")) === 2);
   await app.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); try { shot("error"); console.log(ps("Windows-List")); } catch {} }
 finish();
