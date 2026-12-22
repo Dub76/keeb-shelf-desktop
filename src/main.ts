@@ -14,7 +14,7 @@ import { applyBulk, BULK_FIELDS } from "./bulk.ts";
 import { buildReport, details, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
 import { availableSwitches, clearImportWarnings, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
 import { emptyQuery, FILTERS, filterValues, activeFilters, query, sorts, type Query, type Sort } from "./query.ts";
-import { dateTime, language, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
+import { dateTime, language, locale, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 
 function errText(e: unknown): string {
   return translateError(e instanceof Error ? e.message : String(e));
@@ -576,10 +576,36 @@ async function importBackup() {
   await restoreBackup(src);
 }
 
-// Replaces the collection with a backup after a confirmation.
+interface BackupInfo { boards: number; keycapSets: number; artisanSets: number; switchSets: number; pcbs: number; photos: number; version: string | null; createdAt: number | null; bytes: number }
+
+// What a backup holds, for the question before a restore, like the check in the macOS app.
+function backupSummary(src: string, b: BackupInfo): string {
+  const name = src.split(/[\\/]/).pop()!;
+  const made = [b.createdAt ? t("vom {0}", dateTime(b.createdAt)) : "", b.version ? t("erstellt mit Version {0}", b.version) : "", `${(b.bytes / 1024 / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 })} MB`].filter(Boolean).join(", ");
+  const content = b.boards + b.keycapSets + b.artisanSets + b.switchSets + b.pcbs
+    ? t("Inhalt: {0} Keyboards, {1} Keycap-Sets, {2} Artisans, {3} Switches, {4} PCBs, {5} Fotos.", b.boards, b.keycapSets, b.artisanSets, b.switchSets, b.pcbs, b.photos)
+    : t("Das Backup ist leer. Nach dem Wiederherstellen ist die Sammlung leer.");
+  return `„${name}“ (${made})\n${content}`;
+}
+
+// Replaces the collection with a backup after checking it and a confirmation.
 async function restoreBackup(src: string): Promise<boolean> {
+  state.busy = true;
+  render();
+  renderBackups();
+  let info: BackupInfo;
+  try {
+    info = await invoke<BackupInfo>("inspect_backup", { src });
+  } catch (e) {
+    await message(t("Das Backup kann nicht wiederhergestellt werden: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
+    return false;
+  } finally {
+    state.busy = false;
+    render();
+    renderBackups();
+  }
   const ok = await ask(
-    t("Der aktuelle Bestand wird durch das Backup ersetzt. Eine Kopie des bisherigen Bestands bleibt im Ordner „Backups“ des App-Datenordners."),
+    backupSummary(src, info) + "\n\n" + t("Der aktuelle Bestand wird durch das Backup ersetzt. Eine Kopie des bisherigen Bestands bleibt im Ordner „Backups“ des App-Datenordners."),
     { title: t("Backup importieren"), kind: "warning", okLabel: t("Importieren"), cancelLabel: t("Abbrechen") },
   );
   if (!ok) return false;
@@ -1159,10 +1185,17 @@ function entryAttributes(item: Item, rows: Item[]): string {
   return `data-id="${esc(item.id)}" tabindex="${item === stop ? 0 : -1}" aria-selected="${isSelected(item.id)}"`;
 }
 
+// Like the macOS app: no entries yet, or none that match the search and filters.
+function emptyList(): string {
+  return items().length
+    ? `<p class="empty">${t("Keine Treffer")}<br><small>${t("Passe Suche oder Filter an.")}</small><br><button data-action="reset-filters">${t("Filter zurücksetzen")}</button></p>`
+    : `<p class="empty">${t("Keine Einträge.")}</p>`;
+}
+
 function renderTable(): string {
   const def = KINDS[state.kind];
   const rows = filtered();
-  if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
+  if (!rows.length) return emptyList();
   const label = (key: string) => t(def.fields.find((f) => f.key === key)?.label ?? key);
   const col = currentQuery().column;
   const head = (c: string) => {
@@ -1188,7 +1221,7 @@ function renderGalleryPage(): string {
 
 function renderGallery(): string {
   const rows = filtered();
-  if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
+  if (!rows.length) return emptyList();
   return `<div class="gallery">${rows.map((i, n) => {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
     const detail = i.format || i.profile || i.switchType;
