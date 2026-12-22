@@ -71,3 +71,15 @@ test("a renamed kit keeps its price, a removed one does not pass it on", () => {
   assert.deepEqual(keepKitPrices(cleared, ["Base", ""], ["Base"]), { Base: "120" });
   assert.deepEqual(keepKitPrices(start, ["Base", "Novelties"], ["Novelties", "Base"]), start);
 });
+
+test("a kit keeps its price when its name passes another kit's name while typing", () => {
+  const type = (prices: Record<string, string>, ...steps: string[][]) =>
+    steps.slice(1).reduce((p, lines, n) => keepKitPrices(p, steps[n], lines), prices);
+  assert.deepEqual(type({ Base2: "20" }, ["Base", "Base2"], ["Base", "Base"], ["Base", "Base3"]), { Base3: "20" });
+  assert.deepEqual(type({ Base: "100", Base2: "20" }, ["Base", "Base2"], ["Base", "Base"], ["Base", "Base3"]), { Base: "100", Base3: "20" });
+  assert.deepEqual(type({ Base: "100", Base2: "20" }, ["Base2", "Base"], ["Base", "Base"], ["Base3", "Base"]), { Base: "100", Base3: "20" });
+  // The other kit is renamed while the name is doubled.
+  assert.deepEqual(type({ Base: "100", Base2: "20" }, ["Base", "Base2"], ["Base", "Base"], ["Core", "Base"]), { Core: "100", Base: "20" });
+  // The price of a removed kit does not replace the one of the renamed kit.
+  assert.deepEqual(type({ Base: "100", Base2: "20" }, ["Base", "Base2"], ["Base"], ["Base2"], ["Base25"]), { Base25: "100" });
+});
