@@ -13,6 +13,8 @@ try {
   await app.js(`document.querySelector('[data-action="report-xlsx"]').click()`); await wait(300); shot("dialog");
   await app.js(`document.querySelector('#report-scope button[value="ok"]').click()`);
   check("save dialog", ps(`Save-As '${xlsx}'`) === "saved");
+  await wait(1500); const said = ps("Dialog-Text"); console.log(said);
+  check("message names the file", said.includes("bericht.xlsx"), said);
   check("message after saving", click("OK", 20) === "OK");
   check("Excel file written", existsSync(xlsx));
   const out = resolve("x"); mkdirSync(out, { recursive: true }); ps(`Copy-Item '${xlsx}' '${out}\\b.zip'; Expand-Archive -Force '${out}\\b.zip' '${out}'`);

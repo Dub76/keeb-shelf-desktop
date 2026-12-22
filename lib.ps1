@@ -65,9 +65,11 @@ function Save-As([string]$Path, [int]$Seconds = 30) {
     foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')))) {
       $field = $w.FindAll('Descendants', $edit) | Where-Object { $_.Current.AutomationId -in '1001', '1148' } | Select-Object -First 1
       if (-not $field) { continue }
-      $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-      $save = $w.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, '1')))
-      $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return 'saved'
+      # Typed like a person: a value set through UI Automation is not always taken over by the dialog.
+      $field.SetFocus(); Start-Sleep -Milliseconds 300
+      [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100
+      [System.Windows.Forms.SendKeys]::SendWait(($Path -replace '([+^%~(){}\[\]])', '{$1}')); Start-Sleep -Milliseconds 300
+      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); return 'saved'
     }
     Start-Sleep -Milliseconds 400
   }
