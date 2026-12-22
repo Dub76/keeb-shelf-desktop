@@ -1,5 +1,5 @@
 // Linux (deb, WebKitGTK) through tauri-driver: start, editing, switches, daily backup, restore, restart.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +17,8 @@ async function start() {
   const id = s.sessionId;
   const js = (code) => wd("POST", `/session/${id}/execute/async`, { script: `const done = arguments[arguments.length - 1]; Promise.resolve().then(async () => { ${code} }).then((v) => done({ v }), (e) => done({ e: String(e) }));`, args: [] }).then((r) => { if (r.e) throw new Error(r.e); return r.v; });
   const until = async (expr, s = 30) => { for (let i = 0; i < s * 2; i++) { const v = await js(`return ${expr}`).catch(() => null); if (v) return v; await wait(500); } return null; };
-  return { id, js, until, invoke: (c, a = {}) => js(`return window.__TAURI_INTERNALS__.invoke(${JSON.stringify(c)}, ${JSON.stringify(a)})`), title: () => wd("GET", `/session/${id}/title`), close: () => wd("DELETE", `/session/${id}`) };
+  const shot = async (name) => { mkdirSync("shots", { recursive: true }); writeFileSync(join("shots", `${name}.png`), Buffer.from(await wd("GET", `/session/${id}/screenshot`), "base64")); };
+  return { id, js, until, shot, invoke: (c, a = {}) => js(`return window.__TAURI_INTERNALS__.invoke(${JSON.stringify(c)}, ${JSON.stringify(a)})`), title: () => wd("GET", `/session/${id}/title`), close: () => wd("DELETE", `/session/${id}`) };
 }
 const driver = spawn("tauri-driver", [], { stdio: "inherit" });
 try {
@@ -34,6 +35,12 @@ try {
   await set("#f-color", "Rot"); await set("#bsw-add", "s1", "change"); await wait(300); await set('[data-bsw="0"]', "70"); await wait(200);
   await app.js(`document.querySelector('[data-action="save"]').click()`); await wait(1000);
   check("saved", stored().boards.find((b) => b.id === "b1").color === "Rot");
+  await app.shot("editor");
+  const big = resolve("big.jpg"); execFileSync("convert", ["-size", "4000x3000", "plasma:", big]);
+  const t0 = Date.now(); const rec = await app.invoke("add_photo", { path: big, ownerType: "board", ownerId: "b1" });
+  const size = execFileSync("identify", ["-format", "%w %h", join(DATA, "Current", rec.file)], { encoding: "utf8" });
+  const [w, h] = size.split(" ").map(Number);
+  check("large photo scaled", w <= 1920 && h <= 1080 && rec.type === "image/jpeg", `${size} ${rec.type} in ${Date.now() - t0} ms`);
   check("switches saved", JSON.stringify(stored().switchSets[0].installations) === JSON.stringify([{ boardId: "b1", quantity: 70 }]));
   for (let i = 0; i < 30 && !autos().some((f) => f.endsWith(".zip")); i++) await wait(500);
   check("daily backup written", autos().some((f) => f.endsWith(".zip")), autos());
@@ -50,6 +57,7 @@ try {
   await app.close(); await wait(1500);
   app = await start();
   check("restart shows the data", !!(await app.until(`document.body.textContent.includes("Alpha")`)));
+  await app.shot("restart");
   check("appearance kept", (await app.js(`return document.querySelector("#appearance").value`)) === "dark");
   await app.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
