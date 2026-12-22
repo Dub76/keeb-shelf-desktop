@@ -7,12 +7,12 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { duplicateItem, KINDS, KIND_ORDER, newItem, SECTIONS, type Field, type Kind } from "./fields.ts";
+import { duplicateItem, KINDS, KIND_ORDER, newItem, priceKey, SECTIONS, type Field, type Kind } from "./fields.ts";
 import { statistics, type Bucket } from "./stats.ts";
 import { csvFileName, exportCsv, previewCsv, type Preview, type RowIssue } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
-import { buildReport, details, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
-import { availableSwitches, clearImportWarnings, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
+import { buildReport, details, kitPricesText, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
+import { availableSwitches, clearImportWarnings, keepKitPrices, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
 import { emptyQuery, FILTERS, filterValues, activeFilters, query, sorts, type Query, type Sort } from "./query.ts";
 import { dateTime, language, locale, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 
@@ -42,6 +42,9 @@ const state = {
   copyOf: null as Item | null,
   dirty: false,
   rawPrice: "",
+  // Kit lines and prices as typed; stored as numbers under the kit names when saved.
+  rawKits: [] as string[],
+  rawKitPrices: {} as Record<string, string>,
   rawDate: "",
   // Switches installed on the board being edited, as on the Mac; stored on the switch sets when saved.
   boardSwitches: [] as { switchId: string; quantity: number }[],
@@ -155,15 +158,24 @@ function validate(draft: Item): string | null {
     if (f.type === "url" && v && !/^https:\/\/[^\s]+$/i.test(v)) return t("{0}: nur HTTPS-Adressen.", t(f.label));
     if (f.type === "int" && v !== undefined && (!Number.isInteger(v) || v < 0)) return t("{0}: ganze Zahl ab 0.", t(f.label));
   }
-  if (state.kind === "boards" && state.rawPrice.trim() && parsePrice(state.rawPrice) === undefined) return t("Preis ist keine gültige Zahl.");
+  if (priceKey(state.kind) && state.rawPrice.trim() && parsePrice(state.rawPrice) === undefined) return t("Preis ist keine gültige Zahl.");
+  if (state.kind === "keycapSets") {
+    const bad = (draft.kits ?? []).find((k: string) => state.rawKitPrices[k]?.trim() && parsePrice(state.rawKitPrices[k]) === undefined);
+    if (bad !== undefined) return t("Preis für {0} ist keine gültige Zahl.", bad);
+  }
   if (state.kind === "boards" && state.rawDate.trim() && parseDate(state.rawDate) === undefined) return t("Kaufdatum bitte als TT.MM.JJJJ.");
   return null;
 }
 
 async function saveDraft() {
   const draft = state.draft!;
+  const price = priceKey(state.kind);
+  if (price) setOrDelete(draft, price, state.rawPrice.trim() ? parsePrice(state.rawPrice) : undefined);
+  if (state.kind === "keycapSets") {
+    const prices = (draft.kits ?? []).map((k: string) => [k, parsePrice(state.rawKitPrices[k] ?? "")]).filter(([, p]: [string, number | undefined]) => p !== undefined);
+    setOrDelete(draft, "kitPrices", prices.length ? Object.fromEntries(prices) : undefined);
+  }
   if (state.kind === "boards") {
-    setOrDelete(draft, "purchasePrice", state.rawPrice.trim() ? parsePrice(state.rawPrice) : undefined);
     setOrDelete(draft, "purchaseDate", state.rawDate.trim() ? parseDate(state.rawDate) : undefined);
   }
   const problem = validate(draft);
@@ -1035,7 +1047,8 @@ function setOrDelete(obj: Item, key: string, value: unknown) {
 function displayValue(kind: Kind, key: string, item: Item): string {
   const field = KINDS[kind].fields.find((f) => f.key === key);
   const v = item[key];
-  if (key === "purchasePrice") return v === undefined ? "" : money(v);
+  if (field?.type === "price") return v === undefined ? "" : money(v);
+  if (key === "kitPrices") return kitPricesText(item);
   if (field?.type === "select") {
     const value = v ?? field.omit ?? "";
     const label = field.options.find(([o]) => o === value)?.[1];
@@ -1324,6 +1337,8 @@ function renderField(f: Field, d: Item): string {
         .map((k) => `<option value="${esc(k.id)}" ${k.id === v ? "selected" : ""}>${esc(k.name)}${taken.has(k.id) ? ` ${esc(t("(auf {0})", taken.get(k.id)))}` : ""}</option>`).join("")}</select>`;
       break;
     }
+    case "kitPrices":
+      return renderKitPrices(d);
     case "installations": {
       const rows = (v ?? []).map((inst: Item, n: number) => `<div class="inst">
         <select data-inst="${n}" data-part="boardId">${boardOptions(inst.boardId)}</select>
@@ -1335,6 +1350,13 @@ function renderField(f: Field, d: Item): string {
     }
   }
   return `<label for="${id}">${esc(t(f.label))}${"required" in f && f.required ? " *" : ""}</label>${input}`;
+}
+
+// Own element, so typing in the kit list can refresh it without losing the cursor.
+function renderKitPrices(d: Item): string {
+  const rows = (d.kits ?? []).map((k: string) => `<div class="inst"><span>${esc(k)}</span>
+    <input data-kit-price="${esc(k)}" type="text" inputmode="decimal" value="${esc(state.rawKitPrices[k] ?? "")}" aria-label="${esc(t("Kit-Preise (EUR)"))}: ${esc(k)}" /></div>`).join("");
+  return `<fieldset id="kit-prices"><legend>${t("Kit-Preise (EUR)")}</legend>${rows || `<small>${t("Noch keine Kits eingetragen.")}</small>`}</fieldset>`;
 }
 
 function renderBoardSwitches(): string {
@@ -1477,8 +1499,10 @@ function openItem(item: Item | null, isNew = false) {
   state.draft = item ? structuredClone(item) : null;
   state.isNew = isNew;
   state.dirty = isNew;
-  const price = item?.purchasePrice !== undefined && item ? String(item.purchasePrice) : "";
-  state.rawPrice = language() === "de" ? price.replace(".", ",") : price;
+  const priceInput = (v: unknown) => (typeof v !== "number" ? "" : language() === "de" ? String(v).replace(".", ",") : String(v));
+  state.rawPrice = priceInput(item?.[priceKey(state.kind) ?? ""]);
+  state.rawKits = item?.kits ?? [];
+  state.rawKitPrices = Object.fromEntries(Object.entries(item?.kitPrices ?? {}).map(([k, v]) => [k, priceInput(v)]));
   state.rawDate = item?.purchaseDate ? shortDate(item.purchaseDate) : "";
   state.boardSwitches = item && state.kind === "boards" ? items("switchSets").flatMap((s) =>
     (s.installations ?? []).filter((i: Item) => i.boardId === item.id && i.quantity > 0).map((i: Item) => ({ switchId: s.id, quantity: i.quantity }))) : [];
@@ -1490,6 +1514,8 @@ function readInput(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElemen
   const d = state.draft!;
   if (el.dataset.bsw !== undefined) {
     state.boardSwitches[Number(el.dataset.bsw)].quantity = Math.max(0, Math.trunc(Number(el.value) || 0));
+  } else if (el.dataset.kitPrice !== undefined) {
+    state.rawKitPrices[el.dataset.kitPrice] = el.value;
   } else if (el.dataset.inst !== undefined) {
     const inst = d.installations[Number(el.dataset.inst)];
     inst[el.dataset.part!] = el.dataset.part === "quantity" ? Math.max(0, Math.trunc(Number(el.value) || 0)) : el.value;
@@ -1504,7 +1530,14 @@ function readInput(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElemen
         break;
       }
       case "bool": d[key] = (el as HTMLInputElement).checked; break;
-      case "lines": d[key] = [...new Set(el.value.split("\n").map((s) => s.trim()).filter(Boolean))]; break;
+      case "lines": d[key] = [...new Set(el.value.split("\n").map((s) => s.trim()).filter(Boolean))];
+        if (key === "kits") {
+          const lines = el.value.split("\n");
+          state.rawKitPrices = keepKitPrices(state.rawKitPrices, state.rawKits, lines);
+          state.rawKits = lines;
+          document.getElementById("kit-prices")!.outerHTML = renderKitPrices(d);
+        }
+        break;
       case "checks": {
         const checked = [...app.querySelectorAll<HTMLInputElement>(`input[data-key="${key}"]:checked`)].map((c) => c.value);
         d[key] = field.type === "checks" ? field.options.filter((o) => checked.includes(o)) : checked;
@@ -1535,7 +1568,7 @@ app.addEventListener("input", (e) => {
     refreshList();
   } else if (el.dataset.bulk) {
     state.bulk.values[el.dataset.bulk] = el.value;
-  } else if (state.draft && (el.dataset.key || el.dataset.inst !== undefined || el.dataset.bsw !== undefined) && el.type !== "checkbox" && el.tagName !== "SELECT") {
+  } else if (state.draft && (el.dataset.key || el.dataset.inst !== undefined || el.dataset.bsw !== undefined || el.dataset.kitPrice !== undefined) && el.type !== "checkbox" && el.tagName !== "SELECT") {
     readInput(el);
   }
 });

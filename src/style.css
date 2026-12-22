@@ -78,7 +78,7 @@ body.working, body.working * { cursor: progress; }
 #items tr, .card { user-select: none; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
 .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-.field.textarea, .field.lines, .field.checks, .field.installations { grid-column: 1 / -1; }
+.field.textarea, .field.lines, .field.checks, .field.installations, .field.kitPrices { grid-column: 1 / -1; }
 .fields h3.group { grid-column: 1 / -1; margin: 10px 0 -4px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 .fields h3.group:first-child { margin-top: 0; }
 label.check { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }

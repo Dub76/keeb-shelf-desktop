@@ -37,3 +37,10 @@ test("column header sort: numbers numerically, labels as shown, both directions"
   const label = (_: string, v: string) => ({ owned: "Vorhanden", ordered: "Bestellt", sold: "Verkauft", wishlist: "Wunschliste" })[v] ?? v;
   assert.deepEqual(names(query("boards", boards, { ...emptyQuery(), column: { key: "status", desc: false } }, label)), ["Gamma", "Zeta", "alpha", "Bêta"]);
 });
+
+test("keycap and switch prices sort by amount, entries without a price first", () => {
+  const sets = [{ id: "1", name: "A", kitPrices: { X: 50, Y: 60 } }, { id: "2", name: "B", kitPrices: { X: 100 } }, { id: "3", name: "C" }];
+  assert.deepEqual(names(query("keycapSets", sets, { ...emptyQuery(), column: { key: "kitPrices", desc: false } })), ["C", "B", "A"]);
+  const switches = [{ id: "1", name: "A", pricePer10: 10 }, { id: "2", name: "B", pricePer10: 6.5 }];
+  assert.deepEqual(names(query("switchSets", switches, { ...emptyQuery(), column: { key: "pricePer10", desc: false } })), ["B", "A"]);
+});

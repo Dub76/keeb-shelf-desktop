@@ -128,6 +128,22 @@ export function parsePrice(text: string): number | undefined {
   return Number(digits);
 }
 
+// Price texts after the kit lines changed. A kit renamed in place keeps its price, like in the macOS app.
+export function keepKitPrices(prices: Record<string, string>, oldLines: string[], newLines: string[]): Record<string, string> {
+  const next = { ...prices };
+  const [before, after] = [oldLines, newLines].map((lines) => lines.map((l) => l.trim()));
+  if (before.length !== after.length) {
+    delete next[""]; // a cleared name keeps its price only until lines are added or removed
+    return next;
+  }
+  before.forEach((old, n) => {
+    if (old === after[n] || after.includes(old) || next[old] === undefined || next[after[n]] !== undefined) return;
+    next[after[n]] = next[old];
+    delete next[old];
+  });
+  return next;
+}
+
 // "29.11.2026" -> local noon of that day in ms (noon keeps the day stable across time zones).
 export function parseDate(text: string): number | undefined {
   const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(text.trim());

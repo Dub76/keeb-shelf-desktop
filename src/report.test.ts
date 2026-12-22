@@ -7,9 +7,9 @@ const manifest = () => ({
     { id: "b2", name: "Zeta", status: "sold", purchasePrice: 100, keycaps: "Legacy-Caps", updatedAt: Date.UTC(2026, 0, 1) },
     { id: "b1", name: "neo65", manufacturer: "Qwertykeys", purchasePrice: 349.99, keycapSetId: "k1", mainPhotoId: "p1", photoIds: ["p1"], remark: "a < b & \u0001c" },
   ],
-  keycapSets: [{ id: "k1", name: "GMK Olivia", status: "owned", kits: ["Base", "Novelties"], mountedBoardId: "b1", sourceUrl: "https://example.com/olivia" }],
+  keycapSets: [{ id: "k1", name: "GMK Olivia", status: "owned", kits: ["Base", "Novelties"], purchasePrice: 120, kitPrices: { Novelties: 45 }, mountedBoardId: "b1", sourceUrl: "https://example.com/olivia" }],
   artisanSets: [],
-  switchSets: [{ id: "s1", name: "Oil King", pins: "5", quantity: 90, installations: [{ boardId: "b1", quantity: 70 }] }],
+  switchSets: [{ id: "s1", name: "Oil King", pins: "5", quantity: 90, pricePer10: 6.5, installations: [{ boardId: "b1", quantity: 70 }] }],
   pcbs: [],
   photos: [{ id: "p1", file: "photos/p1.jpg" }],
 });
@@ -28,9 +28,9 @@ test("sections mirror the macOS columns and resolve relations", () => {
   assert.equal(b1[18], "GMK Olivia");
   assert.equal(boards.rows[1].values[18], "Legacy-Caps");
   const keycap = r.sections[1].rows[0].values;
-  assert.deepEqual([keycap[4], keycap[5], keycap[6]], ["Vorhanden", "Base, Novelties", "neo65"]);
+  assert.deepEqual(keycap.slice(4, 9), ["Vorhanden", "120,00 €", "Base, Novelties", "Novelties 45,00 €", "neo65"]);
   const sw = r.sections[3].rows[0].values;
-  assert.deepEqual([sw[11], sw[14], sw[15], sw[16], sw[17]], ["5 PIN", 90, 70, 20, "neo65"]);
+  assert.deepEqual([sw[11], sw[14], sw[15], sw[16], sw[17], sw[18]], ["5 PIN", 90, 70, 20, "6,50 €", "neo65"]);
 });
 
 test("helpers", () => {
@@ -51,7 +51,7 @@ test("xlsx package has every part, escapes text and links https sources", () => 
   assert.ok(boards.includes("a &lt; b &amp; c"));
   assert.ok(!boards.includes("\u0001"));
   assert.ok(entries.get("xl/worksheets/_rels/sheet3.xml.rels")!.includes('Target="https://example.com/olivia"'));
-  assert.ok(entries.get("xl/worksheets/sheet3.xml")!.includes('<hyperlink ref="I5" r:id="rId1"/>'));
+  assert.ok(entries.get("xl/worksheets/sheet3.xml")!.includes('<hyperlink ref="K5" r:id="rId1"/>'));
   for (const [path, xml] of entries) assert.ok(xml.startsWith("<?xml"), path);
 });
 
