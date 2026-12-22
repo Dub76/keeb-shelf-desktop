@@ -18,6 +18,8 @@ try {
   const text = ps("Dialog-Text"); console.log(text); shot("question");
   check("question names the content", text.includes("two.zip") && text.includes("Inhalt: 2 Keyboards") && text.includes("ersetzt"));
   check("restore confirmed", click("Importieren") === "Importieren"); await wait(1500);
+  const done = ps("Dialog-Text"); console.log(done);
+  check("names the kept collection", done.includes("Ordner „Backups“") && done.includes("Vorherigen Bestand zeigen"), done);
   check("success message", click("OK", 20) === "OK");
   check("collection restored", stored().boards.length === 2);
   const bad = resolve("bad.zip"); copyFileSync(zip, bad); writeFileSync(bad, Buffer.from("PK\u0005\u0006" + "\0".repeat(18)));
