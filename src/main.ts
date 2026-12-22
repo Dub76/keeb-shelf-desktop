@@ -620,16 +620,18 @@ async function restoreBackup(src: string): Promise<boolean> {
   if (!ok) return false;
   state.busy = true;
   try {
-    await invoke("import_zip", { src });
+    const previous = await invoke<string | null>("import_zip", { src });
     state.selection = [];
     state.draft = null;
     state.dirty = false;
     await load();
     const m = state.manifest!;
-    await message(
-      t("Importiert: {0} Keyboards, {1} Keycap-Sets, {2} Artisans, {3} Switches, {4} PCBs, {5} Fotos.", m.boards.length, m.keycapSets.length, m.artisanSets.length, m.switchSets.length, (m.pcbs ?? []).length, m.photos.length),
-      { title: "Keeb Shelf" },
-    );
+    const done = t("Importiert: {0} Keyboards, {1} Keycap-Sets, {2} Artisans, {3} Switches, {4} PCBs, {5} Fotos.", m.boards.length, m.keycapSets.length, m.artisanSets.length, m.switchSets.length, (m.pcbs ?? []).length, m.photos.length);
+    // Like the macOS app: the previous collection is kept and can be shown.
+    if (!previous) await message(done, { title: "Keeb Shelf" });
+    else if (await ask(`${done}\n\n${t("Der vorherige Bestand bleibt im Ordner „Backups“ des Datenordners erhalten.")}`, { title: "Keeb Shelf", okLabel: t("Vorherigen Bestand zeigen"), cancelLabel: t("OK") })) {
+      await revealItemInDir(previous).catch((err) => message(errText(err), { title: "Keeb Shelf", kind: "error" }));
+    }
     return true;
   } catch (e) {
     await message(t("Import abgebrochen, der Bestand ist unverändert: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });

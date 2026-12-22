@@ -300,14 +300,15 @@ fn inspect_backup(src: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn import_zip(data: State<Data>, seen: State<Seen>, src: String) -> Result<Value, String> {
+/// Returns where the previous collection was kept, if there was one.
+fn import_zip(data: State<Data>, seen: State<Seen>, src: String) -> Result<Option<String>, String> {
     with_root(&data, |r| {
         if !r.is_dir() {
             return Err("Der Datenordner ist nicht erreichbar oder noch nicht synchronisiert.".into());
         }
-        let manifest = store::import_zip(r, Path::new(&src))?;
+        let (_, previous) = store::import_zip(r, Path::new(&src))?;
         remember(&seen, r)?;
-        Ok(manifest)
+        Ok(previous.map(|p| p.to_string_lossy().into_owned()))
     })
 }
 

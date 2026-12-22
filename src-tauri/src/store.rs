@@ -364,8 +364,8 @@ pub fn inspect_zip(src: &Path) -> Result<Value, String> {
 }
 
 /// Validates a backup completely, then replaces Current with it.
-/// The previous Current is moved to Backups/before-import-<millis>.
-pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
+/// The previous Current is moved to Backups/before-import-<millis>; its path is returned beside the manifest.
+pub fn import_zip(root: &Path, src: &Path) -> Result<(Value, Option<PathBuf>), String> {
     let (mut archive, manifest, manifest_data, _) = open_backup(src)?;
     let staging = root.join(format!("import-staging-{}", now_ms()));
     let result = (|| {
@@ -386,13 +386,16 @@ pub fn import_zip(root: &Path, src: &Path) -> Result<Value, String> {
                 let _ = fs::rename(&previous, &current);
             }
             e.to_string()
-        })
+        })?;
+        Ok(replaces.then_some(previous))
     })();
-    if let Err(e) = result {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(e);
+    match result {
+        Ok(previous) => Ok((manifest, previous)),
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            Err(e)
+        }
     }
-    Ok(manifest)
 }
 
 // ---------- automatic backups (like the macOS app: at most daily, keep 7) ----------
@@ -577,7 +580,7 @@ mod tests {
         let original = sample(a.path());
         let zip = a.path().join("backup.zip");
         export_zip(a.path(), &zip).unwrap();
-        let imported = import_zip(b.path(), &zip).unwrap();
+        let imported = import_zip(b.path(), &zip).unwrap().0;
         assert_eq!(imported["boards"], original["boards"]);
         assert_eq!(imported["photos"], original["photos"]);
         let name = photo_file_name(&imported["photos"][0]).unwrap();
@@ -590,9 +593,13 @@ mod tests {
         sample(a.path());
         let zip = a.path().join("backup.zip");
         export_zip(a.path(), &zip).unwrap();
-        import_zip(a.path(), &zip).unwrap();
-        let backups: Vec<_> = fs::read_dir(a.path().join("Backups")).unwrap().collect();
-        assert_eq!(backups.len(), 1);
+        let (_, previous) = import_zip(a.path(), &zip).unwrap();
+        let backups: Vec<_> = fs::read_dir(a.path().join("Backups")).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(backups, vec![previous.unwrap()]);
+        assert!(backups[0].join("manifest.json").is_file());
+        // Nothing to keep when there was no collection yet.
+        let b = tempfile::tempdir().unwrap();
+        assert_eq!(import_zip(b.path(), &zip).unwrap().1, None);
     }
 
     fn zip_with(entries: &[(&str, &[u8])]) -> tempfile::NamedTempFile {
@@ -665,7 +672,7 @@ mod tests {
         let out = a.path().join("out.zip");
         export_zip(a.path(), &out).unwrap();
         let b = tempfile::tempdir().unwrap();
-        let mut again = import_zip(b.path(), &out).unwrap();
+        let mut again = import_zip(b.path(), &out).unwrap().0;
         again["meta"].as_object_mut().unwrap().remove("exportedAt");
         let mut expected = original.clone();
         expected["meta"].as_object_mut().unwrap().remove("exportedAt");
@@ -810,7 +817,7 @@ mod tests {
         assert_eq!(list[0].0, 13 * DAY_MS);
         // A kept backup restores like any other.
         let other = tempfile::tempdir().unwrap();
-        assert_eq!(import_zip(other.path(), &list[0].1).unwrap()["boards"][0]["name"], "Board 13");
+        assert_eq!(import_zip(other.path(), &list[0].1).unwrap().0["boards"][0]["name"], "Board 13");
     }
 
     /// Writes about 1 GB: cargo test -- --ignored large_collection
