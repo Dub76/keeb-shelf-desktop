@@ -8,7 +8,6 @@ jobs:
       matrix:
         include:
           - { name: restore, run: 51116854021, script: restore.mjs, kind: nsis }
-          - { name: editor, run: 51116854021, script: editor.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15

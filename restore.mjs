@@ -18,7 +18,9 @@ try {
   const text = ps("Dialog-Text"); console.log(text); shot("question");
   check("question names the content", text.includes("two.zip") && text.includes("Inhalt: 2 Keyboards") && text.includes("ersetzt"));
   check("restore confirmed", click("Importieren") === "Importieren"); await wait(1500);
-  const done = ps("Dialog-Text"); console.log(done);
+  shot("done");
+  const done = ps(`foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')))) { ($w.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "|" }`);
+  console.log(JSON.stringify(done));
   check("names the kept collection", done.includes("Ordner „Backups“") && done.includes("Vorherigen Bestand zeigen"), done);
   check("success message", click("OK", 20) === "OK");
   check("collection restored", stored().boards.length === 2);
