@@ -7,15 +7,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux, run: 51149701471, script: linux.mjs, kind: deb }
-          - { name: upgrade, run: 51149701471, script: upgrade.mjs, kind: nsis }
-          - { name: comfort, run: 51149701471, script: comfort.mjs, kind: nsis }
-          - { name: report, run: 51149701471, script: report.mjs, kind: nsis }
-          - { name: folder, run: 51149701471, script: folder.mjs, kind: nsis }
-          - { name: window, run: 51149701471, script: window.mjs, kind: nsis }
-          - { name: photos, run: 51149701471, script: photos.mjs, kind: nsis }
-          - { name: restore, run: 51149701471, script: restore.mjs, kind: nsis }
-          - { name: editor, run: 51149701471, script: editor.mjs, kind: nsis }
+          - { name: prices, run: 51155087653, script: prices.mjs, kind: nsis }
+          - { name: prices-linux, run: 51155087653, script: prices-linux.mjs, kind: deb }
+          - { name: linux, run: 51155087653, script: linux.mjs, kind: deb }
+          - { name: upgrade, run: 51155087653, script: upgrade.mjs, kind: nsis }
+          - { name: report, run: 51155087653, script: report.mjs, kind: nsis }
+          - { name: restore, run: 51155087653, script: restore.mjs, kind: nsis }
+          - { name: editor, run: 51155087653, script: editor.mjs, kind: nsis }
+          - { name: comfort, run: 51155087653, script: comfort.mjs, kind: nsis }
+          - { name: folder, run: 51155087653, script: folder.mjs, kind: nsis }
+          - { name: window, run: 51155087653, script: window.mjs, kind: nsis }
+          - { name: photos, run: 51155087653, script: photos.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.kind == 'deb' && 'ubuntu-22.04' || 'windows-latest' }}
     timeout-minutes: 90
