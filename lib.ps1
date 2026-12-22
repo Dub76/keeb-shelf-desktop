@@ -56,3 +56,27 @@ function Mouse-Click([string]$Name) {
     [N.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [N.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); return $Name
   }
 }
+
+# Types a path into the open "Save As" or "Open" dialog and confirms.
+function Save-As([string]$Path, [int]$Seconds = 30) {
+  $end = (Get-Date).AddSeconds($Seconds)
+  $edit = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+  while ((Get-Date) -lt $end) {
+    foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')))) {
+      $field = $w.FindAll('Descendants', $edit) | Where-Object { $_.Current.AutomationId -in '1001', '1148' } | Select-Object -First 1
+      if (-not $field) { continue }
+      $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+      $save = $w.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, '1')))
+      $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return 'saved'
+    }
+    Start-Sleep -Milliseconds 400
+  }
+}
+
+# Text of the open message box of the app.
+function Dialog-Text {
+  $text = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+  foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')))) {
+    ($w.FindAll('Descendants', $text) | ForEach-Object { $_.Current.Name }) -join "`n"
+  }
+}

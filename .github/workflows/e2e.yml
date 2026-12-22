@@ -7,7 +7,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: comfort, run: 50889676471, script: comfort.mjs, kind: nsis }
+          - { name: report, run: 50975368346, script: report.mjs, kind: nsis }
+          - { name: comfort, run: 50975368346, script: comfort.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
