@@ -113,6 +113,12 @@ legend { color: var(--muted); font-size: 12px; }
 #report-scope h3 { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
 #report-scope .actions { justify-content: flex-end; margin-top: 8px; }
 #about { width: 460px; max-height: 90vh; overflow: auto; }
+#csv-preview { width: 520px; max-height: 90vh; overflow: auto; padding: 20px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+#csv-preview::backdrop { background: rgb(0 0 0 / .4); }
+#csv-preview h2 { font-size: 17px; margin: 0; }
+#csv-preview h3 { font-size: 13px; margin: 14px 0 4px; color: var(--muted); }
+#csv-preview ul { margin: 0; padding-left: 18px; max-height: 160px; overflow: auto; user-select: text; }
+#csv-preview .actions { justify-content: flex-end; margin-top: 16px; }
 #about h3 { font-size: 14px; margin: 16px 0 6px; }
 #about p { margin: 0 0 6px; overflow-wrap: anywhere; user-select: text; }
 #about dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0; }

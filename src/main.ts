@@ -9,7 +9,7 @@ import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { duplicateItem, KINDS, KIND_ORDER, newItem, SECTIONS, type Field, type Kind } from "./fields.ts";
 import { statistics, type Bucket } from "./stats.ts";
-import { csvFileName, exportCsv, previewCsv } from "./csv.ts";
+import { csvFileName, exportCsv, previewCsv, type Preview, type RowIssue } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
 import { buildReport, details, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
 import { availableSwitches, clearImportWarnings, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
@@ -772,6 +772,25 @@ async function exportCsvFile(ids?: string[]) {
   }
 }
 
+// Like the macOS import sheet: what is created, what fails and what is skipped, before anything changes.
+function confirmCsvImport(p: Preview, label: string, src: string): Promise<boolean> {
+  const dialog = document.getElementById("csv-preview") as HTMLDialogElement;
+  const issue = (i: RowIssue) => `<li>${esc(t("Zeile {0}", i.row) + (i.name ? ` · ${i.name}` : ""))}<br><small>${esc(i.message)}</small></li>`;
+  const list = (title: string, rows: string[]) => rows.length ? `<h3>${esc(title)} (${rows.length})</h3><ul>${rows.join("")}</ul>` : "";
+  dialog.innerHTML = `<form method="dialog"><h2 id="csv-preview-title">${esc(t("CSV-Import: {0}", label))}</h2><small>${esc(src.split(/[\\/]/).pop() ?? src)}</small>
+    ${p.ignored.length ? `<h3>${t("Nicht übernommene Spalten")}</h3><p>${esc(p.ignored.join(", "))}</p>` : ""}
+    ${list(t("Wird angelegt"), p.items.map((i) => `<li>${esc(i.name)}</li>`))}
+    ${list(t("Fehler (werden nicht importiert)"), p.errors.map(issue))}
+    ${list(t("Übersprungen"), p.duplicates.map(issue))}
+    ${p.items.length ? "" : `<p>${t("Keine neuen Einträge in dieser Datei.")}</p>`}
+    <p class="hint">${t("Neue Einträge werden angelegt; vorhandene werden nicht verändert. Fotos und Verknüpfungen werden nicht importiert.")}</p>
+    <div class="actions"><button type="button">${t("Abbrechen")}</button><button class="primary" value="ok" ${p.items.length ? "" : "disabled"}>${esc(t("{0} Einträge importieren", p.items.length))}</button></div></form>`;
+  dialog.querySelector<HTMLButtonElement>('button[type="button"]')!.onclick = () => dialog.close();
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => { dialog.onclose = () => resolve(dialog.returnValue === "ok"); });
+}
+
 async function importCsvFile() {
   if (!(await confirmDiscard())) return;
   const src = await open({ multiple: false, filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });
@@ -779,15 +798,7 @@ async function importCsvFile() {
   const label = t(KINDS[state.kind].label);
   try {
     const p = previewCsv(await invoke<string>("read_text_file", { path: src }), state.kind, state.manifest!);
-    const lines = [
-      t("{0} neue {1} werden übernommen.", p.items.length, label),
-      p.duplicates.length ? t("{0} übersprungen, Name schon vorhanden: {1}", p.duplicates.length, p.duplicates.map((d) => d.name).slice(0, 5).join(", ") + (p.duplicates.length > 5 ? " …" : "")) : "",
-      ...p.errors.slice(0, 8).map((e) => t("Zeile {0}: {1}", e.row + (e.name ? ` (${e.name})` : ""), e.message)),
-      p.errors.length > 8 ? t("… und {0} weitere fehlerhafte Zeilen", p.errors.length - 8) : "",
-      p.ignored.length ? t("Nicht übernommene Spalten: {0}", p.ignored.join(", ")) : "",
-    ].filter(Boolean).join("\n");
-    if (!p.items.length) return message(lines, { title: t("CSV-Import"), kind: "warning" });
-    if (!(await ask(lines, { title: t("CSV-Import"), okLabel: t("Übernehmen"), cancelLabel: t("Abbrechen") }))) return;
+    if (!(await confirmCsvImport(p, label, src))) return;
     const next: Manifest = structuredClone(state.manifest!);
     (next[state.kind] ??= []).push(...p.items);
     if (await persist(next, { done: t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
