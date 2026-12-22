@@ -1185,10 +1185,17 @@ function entryAttributes(item: Item, rows: Item[]): string {
   return `data-id="${esc(item.id)}" tabindex="${item === stop ? 0 : -1}" aria-selected="${isSelected(item.id)}"`;
 }
 
+// Like the macOS app: no entries yet, or none that match the search and filters.
+function emptyList(): string {
+  return items().length
+    ? `<p class="empty">${t("Keine Treffer")}<br><small>${t("Passe Suche oder Filter an.")}</small><br><button data-action="reset-filters">${t("Filter zurücksetzen")}</button></p>`
+    : `<p class="empty">${t("Keine Einträge.")}</p>`;
+}
+
 function renderTable(): string {
   const def = KINDS[state.kind];
   const rows = filtered();
-  if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
+  if (!rows.length) return emptyList();
   const label = (key: string) => t(def.fields.find((f) => f.key === key)?.label ?? key);
   const col = currentQuery().column;
   const head = (c: string) => {
@@ -1214,7 +1221,7 @@ function renderGalleryPage(): string {
 
 function renderGallery(): string {
   const rows = filtered();
-  if (!rows.length) return `<p class="empty">${t("Keine Einträge.")}</p>`;
+  if (!rows.length) return emptyList();
   return `<div class="gallery">${rows.map((i, n) => {
     const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
     const detail = i.format || i.profile || i.switchType;
