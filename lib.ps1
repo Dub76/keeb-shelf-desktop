@@ -66,9 +66,12 @@ function Save-As([string]$Path, [int]$Seconds = 30) {
       $field = $w.FindAll('Descendants', $edit) | Where-Object { $_.Current.AutomationId -in '1001', '1148' } | Select-Object -First 1
       if (-not $field) { continue }
       # Typed like a person: a value set through UI Automation is not always taken over by the dialog.
+      # Pasted, because the field's completion can swallow typed characters; confirmed only when the path is complete.
+      Set-Clipboard -Value $Path
       $field.SetFocus(); Start-Sleep -Milliseconds 300
       [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100
-      [System.Windows.Forms.SendKeys]::SendWait(($Path -replace '([+^%~(){}\[\]])', '{$1}')); Start-Sleep -Milliseconds 300
+      [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 400
+      if ($field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $Path) { continue }
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); return 'saved'
     }
     Start-Sleep -Milliseconds 400

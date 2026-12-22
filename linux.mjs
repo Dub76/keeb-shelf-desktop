@@ -20,12 +20,17 @@ async function start() {
   const shot = async (name) => { mkdirSync("shots", { recursive: true }); writeFileSync(join("shots", `${name}.png`), Buffer.from(await wd("GET", `/session/${id}/screenshot`), "base64")); };
   return { id, js, until, shot, invoke: (c, a = {}) => js(`return window.__TAURI_INTERNALS__.invoke(${JSON.stringify(c)}, ${JSON.stringify(a)})`), title: () => wd("GET", `/session/${id}/title`), close: () => wd("DELETE", `/session/${id}`) };
 }
+spawn("openbox", [], { stdio: "ignore" }); // dialogs get the keyboard focus only with a window manager
 const driver = spawn("tauri-driver", [], { stdio: "inherit" });
 try {
+  for (let i = 0; i < 40; i++) { if (await fetch(W + "/status").then(() => true, () => false)) break; await wait(250); }
+  const fresh = await start();
+  check("first start offers an entry or a backup", !!(await fresh.until(`document.querySelector('#items [data-action="new"]') && document.querySelector('#items [data-action="import"]')`)));
+  await fresh.shot("first-start");
+  await fresh.close(); await wait(1500);
   mkdirSync(join(DATA, "Current", "photos"), { recursive: true });
   writeFileSync(join(DATA, "Current", "manifest.json"), JSON.stringify({ schemaVersion: 6, format: "keyboard-manager-zip", meta: { version: "0.7.9", createdAt: 1, updatedAt: 1, language: "de" }, lists: {},
     boards: [{ id: "b1", name: "Alpha" }, { id: "b2", name: "Beta" }], keycapSets: [], artisanSets: [], switchSets: [{ id: "s1", name: "Ink", quantity: 90, installations: [], photoIds: [] }], pcbs: [], photos: [] }));
-  for (let i = 0; i < 40; i++) { if (await fetch(W + "/status").then(() => true, () => false)) break; await wait(250); }
   let app = await start();
   check("collection shown", !!(await app.until(`document.body.textContent.includes("Beta")`)));
   check("window title", (await app.title()) === "Keeb Shelf", await app.title());
@@ -54,10 +59,13 @@ try {
   await app.invoke("save", { manifest: { ...stored(), boards: [] } });
   const previous = await app.invoke("import_zip", { src: zip });
   check("restored, previous kept", stored().boards.length === 2 && !!previous && existsSync(join(previous, "manifest.json")), previous);
-  // GTK file dialogs cannot be driven here: answer the open dialog, read the real file.
+  // The real GTK open dialog: "/" opens its path field.
   const input = resolve("neu.csv"); writeFileSync(input, "\uFEFFName;Format\nGamma;TKL\nAlpha;TKL\n;60%\n");
-  await app.js(`const o = window.__TAURI_INTERNALS__.invoke; window.__TAURI_INTERNALS__.invoke = (c, a, ...r) => c === "plugin:dialog|open" ? Promise.resolve(${JSON.stringify(input)}) : o(c, a, ...r);
-    document.querySelector('[data-kind="boards"]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-action="csv-import"]').click(); await new Promise(r => setTimeout(r, 800));`);
+  await app.js(`document.querySelector('[data-kind="boards"]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-action="csv-import"]').click();`); await wait(2000);
+  execFileSync("xdotool", ["type", "--delay", "40", input]); await wait(800);
+  mkdirSync("shots", { recursive: true }); execFileSync("import", ["-window", "root", "shots/gtk-dialog.png"]);
+  execFileSync("xdotool", ["key", "Return"]);
+  await app.until(`document.querySelector("#csv-preview").open`, 10);
   check("CSV preview", (await app.js(`return [...document.querySelectorAll("#csv-preview h3")].map(h => h.textContent).join("|")`)) === "Wird angelegt (1)|Fehler (werden nicht importiert) (1)|Übersprungen (1)");
   await app.shot("csv-preview");
   await app.js(`document.querySelector('#csv-preview button[value="ok"]').click()`); await wait(1000);

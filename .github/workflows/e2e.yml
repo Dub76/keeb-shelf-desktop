@@ -7,16 +7,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux, run: 51133790815, script: linux.mjs, kind: deb }
-          - { name: editor, run: 51133790815, script: editor.mjs, kind: nsis }
+          - { name: linux, run: 51135186135, script: linux.mjs, kind: deb }
+          - { name: editor, run: 51135186135, script: editor.mjs, kind: nsis }
+          - { name: restore, run: 51135186135, script: restore.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.kind == 'deb' && 'ubuntu-22.04' || 'windows-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: 90
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24 }
+      - name: Wait for the build
+        shell: bash
+        run: until [ "$(gh run view ${{ matrix.run }} --repo ${{ github.repository }} --json status -q .status)" = completed ]; do sleep 20; done
       - run: gh run download ${{ matrix.run }} --repo ${{ github.repository }} --name keeb-shelf-desktop-${{ runner.os }} --dir build
       - name: Allow remote control of the page on this test machine
         if: runner.os == 'Windows'
@@ -31,11 +35,13 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver xvfb
+          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver xvfb xdotool openbox imagemagick
           cargo install tauri-driver --locked
       - if: runner.os == 'Linux'
+        timeout-minutes: 8
         run: xvfb-run -a node ${{ matrix.script }} "$(dpkg -L "$(dpkg-deb -f build/deb/*.deb Package)" | grep '^/usr/bin/' | head -1)"
       - if: runner.os == 'Windows'
+        timeout-minutes: 8
         shell: pwsh
         run: node ${{ matrix.script }} (Get-ChildItem build/${{ matrix.kind }}/*)[0].FullName
       - if: always()
