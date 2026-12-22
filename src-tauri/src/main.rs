@@ -182,7 +182,8 @@ async fn clipboard_image(app: tauri::AppHandle) -> tauri::ipc::Response {
 /// "install": install_update can start it. "folder": the user installs it (Linux).
 #[tauri::command(async)]
 fn download_update(app: tauri::AppHandle, installer: State<Installer>, version: String) -> Result<Value, String> {
-    let downloads = app.path().download_dir().map_err(|e| e.to_string())?;
+    // Linux names this folder only when the XDG user folders are set up.
+    let downloads = app.path().download_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Downloads"))).map_err(|e| e.to_string())?;
     let Some(path) = no_panic(|| update::download(&version, &downloads))? else {
         return Ok(serde_json::json!({ "action": "none" }));
     };
