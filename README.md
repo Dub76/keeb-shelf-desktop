@@ -37,6 +37,7 @@
 - ✏️ **Sammelbearbeitung:** mehrere Einträge gemeinsam ändern, mit Rückgängig
 - 📄 **Berichte** als Excel-Datei oder über den Druckdialog als PDF, Import und Export als CSV
 - 💾 **Backups:** ZIP-Backups von Hand oder täglich automatisch, auf Wunsch zusätzlich an einem zweiten Speicherort
+- 📁 **Datenordner** frei wählbar, zum Beispiel in einem Cloud-Ordner für zwei Computer
 - 🔄 **Updates:** die App meldet neue Versionen und prüft den Download per SHA-256
 - 🌍 **Sprachen:** Deutsch und Englisch
 
