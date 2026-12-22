@@ -7,7 +7,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux, run: 51116854021, script: linux.mjs, kind: deb }
+          - { name: linux, run: 51133790815, script: linux.mjs, kind: deb }
+          - { name: editor, run: 51133790815, script: editor.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.kind == 'deb' && 'ubuntu-22.04' || 'windows-latest' }}
     timeout-minutes: 15

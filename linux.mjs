@@ -36,6 +36,7 @@ try {
   await app.js(`document.querySelector('[data-action="save"]').click()`); await wait(1000);
   check("saved", stored().boards.find((b) => b.id === "b1").color === "Rot");
   await app.shot("editor");
+  check("editor buttons fit", (await app.js(`const e = document.querySelector(".editor"), s = document.querySelector('[data-action="save"]').getBoundingClientRect(); return e.scrollWidth <= e.clientWidth && s.right <= e.getBoundingClientRect().right`)) === true);
   const big = resolve("big.jpg"); execFileSync("convert", ["-size", "4000x3000", "plasma:", big]);
   const t0 = Date.now(); const rec = await app.invoke("add_photo", { path: big, ownerType: "board", ownerId: "b1" });
   const size = execFileSync("identify", ["-format", "%w %h", join(DATA, "Current", rec.file)], { encoding: "utf8" });
@@ -53,13 +54,36 @@ try {
   await app.invoke("save", { manifest: { ...stored(), boards: [] } });
   const previous = await app.invoke("import_zip", { src: zip });
   check("restored, previous kept", stored().boards.length === 2 && !!previous && existsSync(join(previous, "manifest.json")), previous);
+  // GTK file dialogs cannot be driven here: answer the open dialog, read the real file.
+  const input = resolve("neu.csv"); writeFileSync(input, "\uFEFFName;Format\nGamma;TKL\nAlpha;TKL\n;60%\n");
+  await app.js(`const o = window.__TAURI_INTERNALS__.invoke; window.__TAURI_INTERNALS__.invoke = (c, a, ...r) => c === "plugin:dialog|open" ? Promise.resolve(${JSON.stringify(input)}) : o(c, a, ...r);
+    document.querySelector('[data-kind="boards"]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-action="csv-import"]').click(); await new Promise(r => setTimeout(r, 800));`);
+  check("CSV preview", (await app.js(`return [...document.querySelectorAll("#csv-preview h3")].map(h => h.textContent).join("|")`)) === "Wird angelegt (1)|Fehler (werden nicht importiert) (1)|Übersprungen (1)");
+  await app.shot("csv-preview");
+  await app.js(`document.querySelector('#csv-preview button[value="ok"]').click()`); await wait(1000);
+  check("CSV imported", stored().boards.map((b) => b.name).sort().join("|") === "Alpha|Beta|Gamma");
   await app.js(`localStorage.setItem("appearance", "dark")`);
   await app.close(); await wait(1500);
   app = await start();
   check("restart shows the data", !!(await app.until(`document.body.textContent.includes("Alpha")`)));
   await app.shot("restart");
+  // Update like a user on Linux: the app downloads and checks the .deb, the user installs it.
+  await app.js(`document.querySelector('[data-action="check-updates"]')?.click()`);
+  await app.until(`/Version \\d+\\.\\d+\\.\\d+ ist verfügbar/.test(document.body.textContent)`, 20);
+  const version = await app.js(`return document.body.textContent.match(/Version (\\d+\\.\\d+\\.\\d+) ist verfügbar/)?.[1] ?? null`);
+  check("update offered", !!version, version);
+  const dl = version ? await app.invoke("download_update", { version }).catch((e) => ({ error: String(e) })) : {};
+  check("update downloaded and checked", dl.action === "folder" && /\.deb$/.test(dl.path ?? "") && existsSync(dl.path), dl);
   check("appearance kept", (await app.js(`return document.querySelector("#appearance").value`)) === "dark");
-  await app.close();
+  await app.close(); await wait(1500);
+  if (dl?.path && existsSync(dl.path)) {
+    execFileSync("sudo", ["apt-get", "install", "-y", "-q", dl.path], { stdio: "inherit" });
+    app = await start();
+    check("updated app shows the data", !!(await app.until(`document.body.textContent.includes("Alpha") && document.body.textContent.includes("Gamma")`)));
+    check("updated app reports the new version", !!(await app.until(`document.body.textContent.includes("Version ${version}")`)), version);
+    await app.shot("updated");
+    await app.close();
+  }
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
 driver.kill();
 console.log(failed ? `${failed} FAILED` : "ALL PASSED"); process.exit(failed ? 1 : 0);
