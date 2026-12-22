@@ -74,3 +74,27 @@ test("a report with some sections names them and holds only their sheets", () =>
 test("keycap sets from older backups without kits do not stop the report", () => {
   assert.equal(buildReport({ ...manifest(), keycapSets: [{ id: "k1", name: "GMK" }] }, ["keycapSets"]).sections[0].rows.length, 1);
 });
+
+test("current filters limit the report and are named in it", () => {
+  const pick = (kind: string, list: Record<string, any>[]) =>
+    kind === "boards" ? { rows: list.filter((b) => b.status === "sold"), filter: "Status: Verkauft" } : { rows: list, filter: "" };
+  const r = buildReport(manifest(), ["boards", "switchSets"], 0, "0.1.0", pick);
+  assert.deepEqual(r.sections[0].rows.map((x) => x.id), ["b2"]);
+  assert.equal(r.sections[1].rows.length, 1);
+  const html = printHtml(r, () => undefined);
+  assert.ok(html.includes("<dt>Filter</dt><dd>Angewendet</dd>"));
+  assert.ok(html.includes("1 Einträge · Filter: Status: Verkauft"));
+  const summary = new Map(xlsxEntries(r)).get("xl/worksheets/sheet1.xml")!;
+  assert.ok(summary.includes("Angewendet") && summary.includes("Status: Verkauft") && summary.includes("Keine"));
+  const all = buildReport(manifest(), ["boards"], 0, "0.1.0");
+  assert.equal(all.sections[0].rows.length, 2);
+  assert.ok(printHtml(all, () => undefined).includes("<dd>Nicht angewendet</dd>"));
+  assert.ok(!new Map(xlsxEntries(all)).get("xl/worksheets/sheet1.xml")!.includes('r="C8"'), "no filter column without filters");
+});
+
+test("a report without preview images has no photo column", () => {
+  const r = buildReport(manifest(), ["boards"], 0, "0.1.0");
+  const html = printHtml(r, null);
+  assert.ok(!html.includes('class="photo"') && !html.includes("<img"));
+  assert.ok(printHtml(r, () => "asset://p1.jpg").includes('<th class="photo">'));
+});

@@ -108,6 +108,7 @@ legend { color: var(--muted); font-size: 12px; }
 #report-scope::backdrop, #about::backdrop { background: rgb(0 0 0 / .4); }
 #report-scope h2, #about h2 { font-size: 17px; margin: 0 0 12px; }
 #report-scope form { display: flex; flex-direction: column; gap: 8px; }
+#report-scope h3 { font-size: 13px; margin: 8px 0 0; color: var(--muted); }
 #report-scope .actions { justify-content: flex-end; margin-top: 8px; }
 #about { width: 460px; max-height: 90vh; overflow: auto; }
 #about h3 { font-size: 14px; margin: 16px 0 6px; }

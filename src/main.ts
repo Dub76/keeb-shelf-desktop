@@ -899,15 +899,24 @@ async function installUpdate() {
 // ---------- reports ----------
 
 const reportScope = document.getElementById("report-scope") as HTMLDialogElement;
-let reportKinds = KIND_ORDER; // last choice, kept while the app runs
+// Last choices, kept while the app runs. Filters and photos are on by default, as in the macOS app.
+let reportKinds = KIND_ORDER;
+let reportFilters = true;
+let reportImages = true;
 
-// Asks for the sections of a report; null if cancelled.
-function chooseReportKinds(): Promise<Kind[] | null> {
+interface ReportChoice { kinds: Kind[]; filters: boolean; images: boolean }
+
+// Asks for the sections of a report and its options; null if cancelled.
+function chooseReportKinds(print: boolean): Promise<ReportChoice | null> {
   reportScope.innerHTML = `<form method="dialog"><h2 id="report-scope-title">${t("Bereiche im Bericht")}</h2>
-    ${KIND_ORDER.map((k) => `<label class="check"><input type="checkbox" value="${k}" ${reportKinds.includes(k) ? "checked" : ""} /> ${esc(t(KINDS[k].label))} (${items(k).length})</label>`).join("")}
+    ${KIND_ORDER.map((k) => `<label class="check"><input type="checkbox" name="kind" value="${k}" ${reportKinds.includes(k) ? "checked" : ""} /> ${esc(t(KINDS[k].label))} (${items(k).length})</label>`).join("")}
+    <h3>${t("Optionen")}</h3>
+    <label class="check" title="${t("Suche, Filter und Sortierung wie in der Liste")}"><input type="checkbox" name="filters" ${reportFilters ? "checked" : ""} /> ${t("Aktuelle Filter anwenden")}</label>
+    ${print ? `<label class="check"><input type="checkbox" name="images" ${reportImages ? "checked" : ""} /> ${t("Vorschaubilder einbetten")}</label>` : ""}
     <div class="actions"><button type="button">${t("Abbrechen")}</button><button class="primary" value="ok">${t("Weiter …")}</button></div></form>`;
   const ok = reportScope.querySelector<HTMLButtonElement>('button[value="ok"]')!;
-  const chosen = () => [...reportScope.querySelectorAll<HTMLInputElement>("input:checked")].map((el) => el.value as Kind);
+  const chosen = () => [...reportScope.querySelectorAll<HTMLInputElement>('input[name="kind"]:checked')].map((el) => el.value as Kind);
+  const checked = (name: string) => !!reportScope.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`);
   reportScope.onchange = () => { ok.disabled = !chosen().length; };
   reportScope.querySelector<HTMLButtonElement>('button[type="button"]')!.onclick = () => reportScope.close();
   reportScope.returnValue = ""; // Esc keeps the old value
@@ -916,19 +925,35 @@ function chooseReportKinds(): Promise<Kind[] | null> {
     reportScope.onclose = () => {
       if (reportScope.returnValue !== "ok") return resolve(null);
       reportKinds = chosen();
-      resolve(reportKinds);
+      reportFilters = checked("filters");
+      if (print) reportImages = checked("images");
+      resolve({ kinds: reportKinds, filters: reportFilters, images: print && reportImages });
     };
   });
 }
 
+// The entries of a kind as its list shows them, with the filters in words for the report.
+function listedAs(kind: Kind, list: Item[]): { rows: Item[]; filter: string } {
+  const q = { ...(state.queries[kind] ?? emptyQuery()), search: kind === state.kind ? state.search : "" };
+  const label = (key: string, v: string) => labelFor(key, v, kind);
+  const parts = [
+    ...(q.search.trim() ? [t("Suche: {0}", q.search.trim())] : []),
+    ...FILTERS[kind].filter((f) => q.filters[f.key]).map((f) => `${t(f.label)}: ${label(f.key, q.filters[f.key])}`),
+  ];
+  return { rows: query(kind, list, q, label), filter: parts.join(", ") };
+}
+
+function report(choice: ReportChoice, version: string) {
+  return buildReport(state.manifest!, choice.kinds, Date.now(), version, choice.filters ? listedAs : undefined);
+}
+
 async function exportXlsx() {
-  const kinds = await chooseReportKinds();
-  if (!kinds) return;
+  const choice = await chooseReportKinds(false);
+  if (!choice) return;
   const dest = await save({ defaultPath: reportFileName("xlsx"), filters: [{ name: t("Excel-Arbeitsmappe"), extensions: ["xlsx"] }] });
   if (!dest) return;
   try {
-    const report = buildReport(state.manifest!, kinds, Date.now(), await getVersion());
-    await invoke("write_xlsx", { path: dest, entries: xlsxEntries(report) });
+    await invoke("write_xlsx", { path: dest, entries: xlsxEntries(report(choice, await getVersion())) });
     await message(t("Bericht gespeichert:\n{0}", dest), { title: "Keeb Shelf" });
   } catch (e) {
     await message(t("Bericht fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
@@ -937,13 +962,13 @@ async function exportXlsx() {
 
 // The print dialog also saves PDFs ("Microsoft Print to PDF", "In Datei drucken").
 async function printReport() {
-  const kinds = await chooseReportKinds();
-  if (!kinds) return;
+  const choice = await chooseReportKinds(true);
+  if (!choice) return;
   const el = document.getElementById("print")!;
   try {
     const urls = new Map<string, string>();
     for (const p of state.manifest!.photos) urls.set(p.id, await photoURL(p));
-    el.innerHTML = printHtml(buildReport(state.manifest!, kinds, Date.now(), await getVersion()), (id) => urls.get(id));
+    el.innerHTML = printHtml(report(choice, await getVersion()), choice.images ? (id) => urls.get(id) : null);
     // Wait for the photos, otherwise the print preview can show empty boxes.
     await Promise.all([...el.querySelectorAll("img")].map((img) => img.decode().catch(() => img.remove())));
     await invoke("print_report");
@@ -978,8 +1003,8 @@ function currentQuery(): Query {
 }
 
 // Text shown for a stored value, so filters and column sorting follow what the user sees.
-function labelFor(key: string, v: string): string {
-  const field = KINDS[state.kind].fields.find((f) => f.key === key);
+function labelFor(key: string, v: string, kind: Kind = state.kind): string {
+  const field = KINDS[kind].fields.find((f) => f.key === key);
   if (field?.type === "select") {
     const label = field.options.find(([o]) => o === v)?.[1];
     return label === undefined ? v : t(label);
@@ -1067,7 +1092,7 @@ function render() {
           <option value="de" ${language() === "de" ? "selected" : ""}>Deutsch</option>
           <option value="en" ${language() === "en" ? "selected" : ""}>English</option></select></label>
         <label class="lang">${t("Darstellung")} <select id="appearance">
-          ${[["system", t("Wie das System")], ["light", t("Hell")], ["dark", t("Dunkel")]].map(([v, text]) => `<option value="${v}" ${v === appearance() ? "selected" : ""}>${text}</option>`).join("")}</select></label>
+          ${[["system", t("System")], ["light", t("Hell")], ["dark", t("Dunkel")]].map(([v, text]) => `<option value="${v}" ${v === appearance() ? "selected" : ""}>${text}</option>`).join("")}</select></label>
         <button data-action="backups">${t("Daten und Backups …")}</button>
         ${state.backup.error
           ? `<small class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(state.backup.error)))}</small>`
