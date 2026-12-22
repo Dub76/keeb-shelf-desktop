@@ -234,6 +234,8 @@ export const EN: Record<string, string> = {
   "Neuerungen ansehen": "See what's new",
   "Nicht angewendet": "Not applied",
   "Nicht übernommene Spalten: {0}": "Columns not imported: {0}",
+  "Noch auf keinem Board installiert.": "Not installed on any keyboard yet.",
+  "Noch keine Boards vorhanden.": "No keyboards yet.",
   "Noch keine Switch-Sets vorhanden.": "No switch sets yet.",
   "Noch keine Switches zugeordnet.": "No switches assigned yet.",
   "Notizen": "Notes",

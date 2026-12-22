@@ -1315,7 +1315,8 @@ function renderField(f: Field, d: Item): string {
         <select data-inst="${n}" data-part="boardId">${boardOptions(inst.boardId)}</select>
         <input data-inst="${n}" data-part="quantity" type="number" min="0" step="1" value="${esc(inst.quantity)}" />
         <button data-action="inst-remove" data-index="${n}" title="${t("Entfernen")}">✕</button></div>`).join("");
-      return `<fieldset><legend>${esc(t(f.label))}</legend>${rows}
+      if (!items("boards").length) return `<fieldset><legend>${esc(t(f.label))}</legend><small>${t("Noch keine Boards vorhanden.")}</small></fieldset>`;
+      return `<fieldset><legend>${esc(t(f.label))}</legend>${rows || `<small>${t("Noch auf keinem Board installiert.")}</small><br>`}
         <button data-action="inst-add">+ Board</button><small> ${t("frei: {0}", availableSwitches(d))}</small></fieldset>`;
     }
   }
