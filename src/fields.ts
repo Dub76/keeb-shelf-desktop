@@ -188,3 +188,40 @@ export function duplicateItem(item: Record<string, any>, copyName: string, now =
   }
   return copy;
 }
+
+// Editor sections like the capture form of the macOS app: title and the keys of its fields, in this order.
+export const SECTIONS: Record<Kind, [title: string, keys: string[]][]> = {
+  boards: [
+    ["Basisdaten", ["name", "manufacturer"]],
+    ["Keyboard", ["format", "color", "weightMaterial", "weightGrams", "layout", "mounting", "caseMaterial", "typingAngle", "plate", "sparePlates", "pcb", "stabs", "stabMount"]],
+    ["Kauf", ["status", "purchasePrice", "purchaseDate", "purchaseShop"]],
+    ["Komponenten", ["keycapSetId"]],
+    ["Notizen", ["remark"]],
+  ],
+  keycapSets: [
+    ["Basisdaten", ["name", "manufacturer", "profile", "material", "status", "sourceShop", "sourceUrl"]],
+    ["Set-Inhalt", ["kits"]],
+    ["Notizen", ["notes"]],
+  ],
+  artisanSets: [
+    ["Basisdaten", ["name", "manufacturer", "profile", "material", "status", "sourceShop", "sourceUrl"]],
+    ["Artisan", ["tags"]],
+    ["Montage", ["mountedBoardId"]],
+    ["Notizen", ["notes"]],
+  ],
+  switchSets: [
+    ["Basisdaten", ["name"]],
+    ["Switch", ["switchType", "pins", "quantity", "ledDiffuser", "factoryLubed"]],
+    ["Materialien", ["topHousingMaterial", "bottomHousingMaterial", "stemMaterial", "springLength", "springType"]],
+    ["Wege und Kräfte", ["preTravel", "totalTravel", "operatingForce", "bottomOutForce"]],
+    ["Installationen", ["installations"]],
+    ["Notizen", ["notes"]],
+  ],
+  pcbs: [
+    ["Basisdaten", ["name", "manufacturer"]],
+    ["PCB", ["format", "switchType", "mounting", "firmware", "connection", "status", "sourceShop", "sourceUrl"]],
+    ["Layout und Beleuchtung", ["features"]],
+    ["Montage", ["mountedBoardId"]],
+    ["Notizen", ["notes"]],
+  ],
+};
