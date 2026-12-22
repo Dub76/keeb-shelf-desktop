@@ -7,7 +7,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: report, run: 51111098243, script: report.mjs, kind: nsis }
+          - { name: editor, run: 51112071536, script: editor.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
