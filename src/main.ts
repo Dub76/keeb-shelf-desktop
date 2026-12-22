@@ -1250,6 +1250,9 @@ function suggestions(field: Field): string[] {
   for (const i of items()) if (typeof i[field.key] === "string" && i[field.key]) values.add(i[field.key]);
   const list = "list" in field && field.list ? state.manifest!.lists?.[field.list] : undefined;
   for (const v of list ?? []) values.add(v);
+  // Common values offered from the start, like the macOS app; one already entered in another case wins.
+  const known = new Set([...values].map((v) => v.toLowerCase()));
+  for (const v of ("suggest" in field && field.suggest) || []) if (!known.has(t(v).toLowerCase())) values.add(t(v));
   return [...values].sort((a, b) => a.localeCompare(b, language()));
 }
 

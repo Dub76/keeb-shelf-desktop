@@ -3,7 +3,7 @@
 export type Kind = "boards" | "keycapSets" | "artisanSets" | "switchSets" | "pcbs";
 
 export type Field =
-  | { key: string; label: string; type: "text" | "textarea" | "url"; required?: boolean; list?: string }
+  | { key: string; label: string; type: "text" | "textarea" | "url"; required?: boolean; list?: string; suggest?: string[] }
   | { key: string; label: string; type: "int" | "price" | "date" }
   | { key: string; label: string; type: "select"; options: [value: string, label: string][]; omit?: string }
   | { key: string; label: string; type: "lines" | "bool" | "boardRef" | "keycapRef" | "installations" }
@@ -39,23 +39,23 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: "name", label: "Name", type: "text", required: true },
       { key: "manufacturer", label: "Hersteller", type: "text" },
       { key: "format", label: "Format", type: "text" },
-      { key: "layout", label: "Layout", type: "text" },
+      { key: "layout", label: "Layout", type: "text", suggest: ["ANSI", "ISO", "ANSI/ISO"] },
       { key: "color", label: "Farbe", type: "text" },
       // The macOS export leaves "status" out for owned boards.
       { key: "status", label: "Status", type: "select", options: boardStatus, omit: "owned" },
       { key: "purchasePrice", label: "Preis (EUR)", type: "price" },
       { key: "purchaseDate", label: "Kaufdatum", type: "date" },
       { key: "purchaseShop", label: "Shop", type: "text" },
-      { key: "mounting", label: "Mounting", type: "text" },
-      { key: "caseMaterial", label: "Case-Material", type: "text" },
-      { key: "weightMaterial", label: "Gewicht-Material", type: "text" },
+      { key: "mounting", label: "Mounting", type: "text", suggest: ["Gasket", "Top Mount", "Tray Mount", "Sandwich", "Leaf Spring", "O-Ring"] },
+      { key: "caseMaterial", label: "Case-Material", type: "text", suggest: ["Aluminium", "Polycarbonat", "Acryl", "Messing", "Kupfer"] },
+      { key: "weightMaterial", label: "Gewicht-Material", type: "text", suggest: ["Aluminium", "Edelstahl", "Kupfer", "Messing", "Stahl", "Titan"] },
       { key: "weightGrams", label: "Gewicht (g)", type: "int" },
       { key: "typingAngle", label: "Tippwinkel", type: "text" },
       { key: "plate", label: "Plate (verbaut)", type: "text" },
       { key: "sparePlates", label: "Zusätzliche Plates", type: "text" },
       { key: "pcb", label: "PCB", type: "text" },
       { key: "stabs", label: "Stabilisatoren", type: "text" },
-      { key: "stabMount", label: "Stab-Montage", type: "text", list: "boardStabMounts" },
+      { key: "stabMount", label: "Stab-Montage", type: "text", list: "boardStabMounts", suggest: ["Clip-in", "Screw-in"] },
       { key: "keycapSetId", label: "Keycap-Set", type: "keycapRef" },
       { key: "remark", label: "Bemerkung", type: "textarea" },
     ],
@@ -129,8 +129,8 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: "format", label: "Format", type: "text" },
       { key: "switchType", label: "Typ", type: "select", options: [["", "–"], ["MX", "MX"], ["EC", "EC"]] },
       { key: "mounting", label: "Montage", type: "select", options: [["", "–"], ["Hotswap", "Hotswap"], ["Löten", "Löten"]] },
-      { key: "firmware", label: "Firmware", type: "text" },
-      { key: "connection", label: "Verbindung", type: "text" },
+      { key: "firmware", label: "Firmware", type: "text", suggest: ["QMK", "VIA", "VIAL", "ZMK"] },
+      { key: "connection", label: "Verbindung", type: "text", suggest: ["USB-C", "Tri-Mode", "Bluetooth"] },
       { key: "status", label: "Status", type: "select", options: boardStatus },
       {
         key: "features",
