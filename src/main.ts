@@ -1070,6 +1070,8 @@ function refreshList() {
   document.getElementById("items")!.innerHTML = state.page === "gallery" ? renderGallery() : renderTable();
   const count = document.getElementById("count");
   if (count) count.textContent = t("{0} von {1}", filtered().length, items().length);
+  const csv = document.querySelector<HTMLButtonElement>('[data-action="csv-export"]');
+  if (csv) csv.disabled = !filtered().length;
   hydratePhotos();
 }
 
@@ -1144,7 +1146,7 @@ function render() {
     ${state.page === "stats" ? renderStats() : state.page === "gallery" ? renderGalleryPage() : `<main class="list">
       <header>
         <input type="search" id="search" placeholder="${t("Suchen")}" title="${t("Strg+F / ⌘F")}" value="${esc(state.search)}" />
-        <button data-action="csv-export" title="${t("Liste als CSV-Datei speichern")}">${t("Export")}</button>
+        <button data-action="csv-export" title="${t("Angezeigte Einträge als CSV-Datei speichern")}" ${filtered().length ? "" : "disabled"}>${t("Export")}</button>
         <button data-action="csv-import" title="${t("Einträge aus einer CSV-Datei übernehmen")}">${t("Import")}</button>
         <button class="primary" data-action="new" title="${t("Strg+N / ⌘N")}">+ ${esc(t(KINDS[state.kind].singular))}</button>
       </header>
@@ -1632,7 +1634,7 @@ app.addEventListener("click", async (e) => {
     }
     case "main-photo": return setMainPhoto(button.dataset.photoId!);
     case "export": return exportBackup();
-    case "csv-export": return exportCsvFile();
+    case "csv-export": return exportCsvFile(filtered().map((i) => i.id)); // like the Mac: what the list shows
     case "report-xlsx": return exportXlsx();
     case "report-print": return printReport();
     case "csv-import": return importCsvFile();
