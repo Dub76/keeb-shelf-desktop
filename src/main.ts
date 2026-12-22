@@ -43,6 +43,8 @@ const state = {
   dirty: false,
   rawPrice: "",
   rawDate: "",
+  // Switches installed on the board being edited, as on the Mac; stored on the switch sets when saved.
+  boardSwitches: [] as { switchId: string; quantity: number }[],
   busy: false,
   undo: null as Undo | null,
   notice: "",
@@ -178,6 +180,13 @@ async function saveDraft() {
   const index = list.findIndex((i) => i.id === draft.id);
   if (index >= 0) list[index] = structuredClone(draft);
   else list.push(structuredClone(draft));
+  if (state.kind === "boards") {
+    for (const s of next.switchSets) {
+      const kept = (s.installations ?? []).filter((i: Item) => i.boardId !== draft.id);
+      const here = state.boardSwitches.find((b) => b.switchId === s.id);
+      s.installations = here?.quantity ? [...kept, { boardId: draft.id, quantity: here.quantity }] : kept;
+    }
+  }
   if (await persist(next)) {
     state.draft = structuredClone((next[state.kind] as Item[]).find((i) => i.id === draft.id)!);
     state.isNew = false;
@@ -1308,6 +1317,19 @@ function renderField(f: Field, d: Item): string {
   return `<label for="${id}">${esc(t(f.label))}${"required" in f && f.required ? " *" : ""}</label>${input}`;
 }
 
+function renderBoardSwitches(): string {
+  const all = [...items("switchSets")].sort((a, b) => String(a.name).localeCompare(String(b.name), language()));
+  if (!all.length) return `<fieldset><legend>${t("Verbaute Switches")}</legend><small>${t("Noch keine Switch-Sets vorhanden.")}</small></fieldset>`;
+  const rows = state.boardSwitches.map((b, n) => `<div class="inst">
+    <span>${esc(itemName("switchSets", b.switchId))}</span>
+    <input data-bsw="${n}" type="number" min="0" step="1" value="${b.quantity}" aria-label="${esc(t("Anzahl"))}" />
+    <button data-action="bsw-remove" data-index="${n}" title="${t("Entfernen")}">✕</button></div>`).join("");
+  const available = all.filter((s) => !state.boardSwitches.some((b) => b.switchId === s.id));
+  return `<fieldset><legend>${t("Verbaute Switches")}</legend>${rows || `<small>${t("Noch keine Switches zugeordnet.")}</small>`}
+    <select id="bsw-add" ${available.length ? "" : "disabled"}><option value="">${t("Switch hinzufügen …")}</option>${available.map((s) =>
+      `<option value="${esc(s.id)}">${esc(s.name)} (${t("frei: {0}", availableSwitches(s))})</option>`).join("")}</select></fieldset>`;
+}
+
 function renderEditor(): string {
   const d = state.draft!;
   const def = KINDS[state.kind];
@@ -1326,7 +1348,8 @@ function renderEditor(): string {
       </div></header>
     ${mounted}${pcbHint}
     <form class="fields" onsubmit="return false">${SECTIONS[state.kind].map(([title, keys]) => `<h3 class="group">${esc(t(title))}</h3>`
-      + keys.map((key) => def.fields.find((f) => f.key === key)!).map((f) => `<div class="field ${f.type}">${renderField(f, d)}</div>`).join("")).join("")}</form>
+      + keys.map((key) => def.fields.find((f) => f.key === key)!).map((f) => `<div class="field ${f.type}">${renderField(f, d)}</div>`).join("")
+      + (state.kind === "boards" && title === "Komponenten" ? `<div class="field installations">${renderBoardSwitches()}</div>` : "")).join("")}</form>
     <h3>${t("Fotos")}</h3>
     <div class="photos">${photos.map((p, n) => `<figure class="${p.id === d.mainPhotoId ? "main" : ""}" data-photo-id="${esc(p.id)}" draggable="true">
         <img data-photo="${esc(p.id)}" alt="${esc(p.name)}" role="button" tabindex="0" draggable="false" title="${t("Foto groß ansehen")}" />
@@ -1437,13 +1460,17 @@ function openItem(item: Item | null, isNew = false) {
   const price = item?.purchasePrice !== undefined && item ? String(item.purchasePrice) : "";
   state.rawPrice = language() === "de" ? price.replace(".", ",") : price;
   state.rawDate = item?.purchaseDate ? shortDate(item.purchaseDate) : "";
+  state.boardSwitches = item && state.kind === "boards" ? items("switchSets").flatMap((s) =>
+    (s.installations ?? []).filter((i: Item) => i.boardId === item.id && i.quantity > 0).map((i: Item) => ({ switchId: s.id, quantity: i.quantity }))) : [];
   render();
   if (isNew) document.getElementById("f-name")?.focus();
 }
 
 function readInput(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) {
   const d = state.draft!;
-  if (el.dataset.inst !== undefined) {
+  if (el.dataset.bsw !== undefined) {
+    state.boardSwitches[Number(el.dataset.bsw)].quantity = Math.max(0, Math.trunc(Number(el.value) || 0));
+  } else if (el.dataset.inst !== undefined) {
     const inst = d.installations[Number(el.dataset.inst)];
     inst[el.dataset.part!] = el.dataset.part === "quantity" ? Math.max(0, Math.trunc(Number(el.value) || 0)) : el.value;
   } else {
@@ -1488,7 +1515,7 @@ app.addEventListener("input", (e) => {
     refreshList();
   } else if (el.dataset.bulk) {
     state.bulk.values[el.dataset.bulk] = el.value;
-  } else if (state.draft && (el.dataset.key || el.dataset.inst !== undefined) && el.type !== "checkbox" && el.tagName !== "SELECT") {
+  } else if (state.draft && (el.dataset.key || el.dataset.inst !== undefined || el.dataset.bsw !== undefined) && el.type !== "checkbox" && el.tagName !== "SELECT") {
     readInput(el);
   }
 });
@@ -1515,6 +1542,11 @@ app.addEventListener("change", (e) => {
     return render();
   }
   if (el.dataset.bulk) state.bulk.values[el.dataset.bulk] = el.value;
+  if (state.draft && el.id === "bsw-add" && el.value) {
+    state.boardSwitches.push({ switchId: el.value, quantity: 1 });
+    state.dirty = true;
+    return render();
+  }
   if (state.draft && (el.dataset.key || el.dataset.inst !== undefined) && (el.type === "checkbox" || el.tagName === "SELECT")) {
     readInput(el);
     if (el.dataset.inst !== undefined) render();
@@ -1607,6 +1639,10 @@ app.addEventListener("click", async (e) => {
     case "import": return importBackup();
     case "inst-add":
       (state.draft!.installations ??= []).push({ boardId: "", quantity: 0 });
+      state.dirty = true;
+      return render();
+    case "bsw-remove":
+      state.boardSwitches.splice(Number(button.dataset.index), 1);
       state.dirty = true;
       return render();
     case "inst-remove":
