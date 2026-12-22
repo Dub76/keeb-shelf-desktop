@@ -1213,7 +1213,8 @@ function entryAttributes(item: Item, rows: Item[]): string {
 function emptyList(): string {
   return items().length
     ? `<p class="empty">${t("Keine Treffer")}<br><small>${t("Passe Suche oder Filter an.")}</small><br><button data-action="reset-filters">${t("Filter zurücksetzen")}</button></p>`
-    : `<p class="empty">${t("Keine Einträge.")}</p>`;
+    : `<p class="empty">${esc(t("Noch keine {0}", t(KINDS[state.kind].label)))}<br><small>${t("Erfasse einen neuen Eintrag oder stelle ein Backup wieder her.")}</small><br>
+      <button class="primary" data-action="new">${esc(t("{0} erfassen", t(KINDS[state.kind].singular)))}</button> <button data-action="import">${t("Backup importieren …")}</button></p>`;
 }
 
 function renderTable(): string {
