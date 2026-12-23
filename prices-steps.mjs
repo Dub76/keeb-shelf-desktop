@@ -20,6 +20,14 @@ export async function priceSteps({ app, check, stored, wait, shot, confirmDialog
   const row = await app.js(`document.querySelector('#items [data-id="k1"]').textContent`);
   check("list shows both prices", row.includes("120,50") && row.includes("45,50"), row);
   check("editor fits", await app.js(`(() => { const e = document.querySelector(".editor"); return e.scrollWidth <= e.clientWidth; })()`));
+  // The smallest window: scroll sideways to the prices, then select another entry.
+  await app.js(`(document.querySelector("#app").style.width = "980px", document.querySelector("#items").scrollLeft = 999, true)`); await wait(200);
+  const left = await app.js(`document.querySelector("#items").scrollLeft`);
+  await click('#items [data-id="k2"]'); await click('#items [data-id="k1"]'); await shot("narrow");
+  const narrow = await app.js(`(() => { const l = document.querySelector("#items"), r = l.getBoundingClientRect(), row = l.querySelector('[data-id="k1"]').children, name = row[0].getBoundingClientRect(), kit = row[6].getBoundingClientRect(), a = document.querySelector("#app"); return { left: l.scrollLeft, name: Math.round(name.left - r.left), kitEnd: Math.round(r.right - kit.right), over: a.scrollWidth - a.clientWidth }; })()`);
+  check("narrow window: sideways position kept", left > 50 && Math.abs(narrow.left - left) <= 1, JSON.stringify([left, narrow]));
+  check("narrow window: name and kit prices visible, editor fits", Math.abs(narrow.name) <= 1 && narrow.kitEnd >= -1 && narrow.over <= 0, JSON.stringify(narrow));
+  await app.js(`(document.querySelector("#app").style.width = "", true)`);
   await set("#f-kits", "Base\nNovelty"); await save();
   same("renamed kit keeps its price", keycaps("k1").kitPrices, { Novelty: 45.5 });
   await set('[data-kit-price="Novelty"]', "abc"); await save(); await shot("invalid-price");
@@ -40,6 +48,8 @@ export async function priceSteps({ app, check, stored, wait, shot, confirmDialog
   await app.until(`document.querySelector("#csv-preview").open`, 10); await shot("csv-preview");
   const heads = await app.js(`[...document.querySelectorAll("#csv-preview h3")].map(h => h.textContent).join("|")`);
   check("CSV preview rejects the invalid price", heads === "Wird angelegt (1)|Fehler (werden nicht importiert) (1)", heads);
+  const importText = await app.js(`document.querySelector('#csv-preview button[value="ok"]').textContent`);
+  check("one entry is singular", importText === "1 Eintrag importieren", importText);
   await click('#csv-preview button[value="ok"]', 1000);
   const laser = stored().keycapSets.find((k) => k.name === "Laser");
   same("CSV prices imported", [laser?.purchasePrice, laser?.kitPrices], [99.9, { Base: 80, Accents: 19.5 }]);
