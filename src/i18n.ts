@@ -28,6 +28,10 @@ export function t(de: string, ...args: (string | number)[]): string {
 // Kept per locale: creating a formatter for every cell makes long lists slow.
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 
+export function entryCount(count: number): string {
+  return count === 1 ? t("1 Eintrag") : t("{0} Einträge", count);
+}
+
 export function money(value: number): string {
   let format = moneyFormats.get(locale());
   if (!format) moneyFormats.set(locale(), (format = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" })));

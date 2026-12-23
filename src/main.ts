@@ -798,7 +798,7 @@ function confirmCsvImport(p: Preview, label: string, src: string): Promise<boole
     ${list(t("Übersprungen"), p.duplicates.map(issue))}
     ${p.items.length ? "" : `<p>${t("Keine neuen Einträge in dieser Datei.")}</p>`}
     <p class="hint">${t("Neue Einträge werden angelegt; vorhandene werden nicht verändert. Fotos und Verknüpfungen werden nicht importiert.")}</p>
-    <div class="actions"><button type="button">${t("Abbrechen")}</button><button class="primary" value="ok" ${p.items.length ? "" : "disabled"}>${esc(t("{0} Einträge importieren", p.items.length))}</button></div></form>`;
+    <div class="actions"><button type="button">${t("Abbrechen")}</button><button class="primary" value="ok" ${p.items.length ? "" : "disabled"}>${esc(p.items.length === 1 ? t("1 Eintrag importieren") : t("{0} Einträge importieren", p.items.length))}</button></div></form>`;
   dialog.querySelector<HTMLButtonElement>('button[type="button"]')!.onclick = () => dialog.close();
   dialog.returnValue = "";
   dialog.showModal();
@@ -815,7 +815,7 @@ async function importCsvFile() {
     if (!(await confirmCsvImport(p, label, src))) return;
     const next: Manifest = structuredClone(state.manifest!);
     (next[state.kind] ??= []).push(...p.items);
-    if (await persist(next, { done: t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
+    if (await persist(next, { done: p.items.length === 1 ? t("1 Eintrag wurde aus CSV importiert.") : t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
       state.page = "inventory";
       state.draft = null;
       state.dirty = false;
@@ -1117,12 +1117,13 @@ function keepPosition(): () => void {
   const list = `${state.kind}/${state.page}`;
   const entry = state.draft?.id;
   const listTop = list === renderedList ? document.getElementById("items")?.scrollTop ?? 0 : 0;
+  const listLeft = list === renderedList ? document.getElementById("items")?.scrollLeft ?? 0 : 0;
   const sidebarTop = app.querySelector(".sidebar")?.scrollTop ?? 0;
   const editorTop = entry === renderedEntry ? app.querySelector(".editor")?.scrollTop ?? 0 : 0;
   renderedList = list;
   renderedEntry = entry;
   return () => {
-    document.getElementById("items")?.scrollTo(0, listTop);
+    document.getElementById("items")?.scrollTo(listLeft, listTop);
     app.querySelector(".editor")?.scrollTo(0, editorTop);
     app.querySelector(".sidebar")?.scrollTo(0, sidebarTop);
     if (!selector) return;
@@ -1163,7 +1164,7 @@ function render() {
           ? `<small class="error">${esc(t("Auto-Backup fehlgeschlagen: {0}", translateError(state.backup.error)))}</small>`
           : `<small>${esc(t("Auto-Backup: {0}", state.backup.entries.length ? dateTime(state.backup.entries[0].createdAt) : t("noch keins")))}</small>`}
         ${state.backup.mirrorError ? `<small class="error">${esc(translateError(state.backup.mirrorError))}</small>` : ""}
-        <small>${t("{0} Fotos · Version {1}", state.manifest.photos.length, esc(state.version))}</small>
+        <small>${state.manifest.photos.length === 1 ? t("1 Foto · Version {0}", esc(state.version)) : t("{0} Fotos · Version {1}", state.manifest.photos.length, esc(state.version))}</small>
         <button data-action="about">${t("Über Keeb Shelf …")}</button>
         ${state.update
           ? `<button class="primary" data-action="install-update" ${state.updating ? "disabled" : ""}>${state.updating ? t("Update wird geladen …") : esc(t("Version {0} ist verfügbar …", state.update.version))}</button>
@@ -1247,7 +1248,7 @@ function renderTable(): string {
     return `<th ${mark ? `aria-sort="${col!.desc ? "descending" : "ascending"}"` : ""}><button data-sort="${c}" title="${t("Nach dieser Spalte sortieren")}">${esc(label(c))}${mark}</button></th>`;
   };
   return `<table role="grid" aria-multiselectable="true" aria-label="${esc(t(def.label))}"><thead><tr>${def.columns.map(head).join("")}</tr></thead><tbody>
-    ${rows.map((i) => `<tr ${entryAttributes(i, stop)} class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
+    ${rows.map((i) => `<tr ${entryAttributes(i, stop)} class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td ${c === "kitPrices" ? `class="wrap"` : ""}>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
   </tbody></table>`;
 }
 

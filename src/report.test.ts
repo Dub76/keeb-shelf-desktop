@@ -83,7 +83,7 @@ test("current filters limit the report and are named in it", () => {
   assert.equal(r.sections[1].rows.length, 1);
   const html = printHtml(r, () => undefined);
   assert.ok(html.includes("<dt>Filter</dt><dd>Angewendet</dd>"));
-  assert.ok(html.includes("1 Einträge · Filter: Status: Verkauft"));
+  assert.ok(html.includes("1 Eintrag · Filter: Status: Verkauft"));
   const summary = new Map(xlsxEntries(r)).get("xl/worksheets/sheet1.xml")!;
   assert.ok(summary.includes("Angewendet") && summary.includes("Status: Verkauft") && summary.includes("Keine"));
   const all = buildReport(manifest(), ["boards"], 0, "0.1.0");

@@ -8,7 +8,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
-#app { display: grid; grid-template-columns: 220px minmax(380px, 1fr) minmax(400px, 34%); grid-template-rows: minmax(0, 1fr); height: 100vh; }
+#app { display: grid; grid-template-columns: 220px minmax(360px, 1fr) minmax(400px, 34%); grid-template-rows: minmax(0, 1fr); height: 100vh; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
@@ -32,7 +32,7 @@ input[type="checkbox"] { width: auto; }
 .list header { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
 .list header input { flex: 1; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.filters select { max-width: 170px; }
+.filters select { max-width: 160px; }
 .filters label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .filters select.active { border-color: var(--accent); }
 .filters small { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -51,6 +51,13 @@ th button:focus-visible { outline-offset: -2px; }
 table { width: 100%; border-collapse: collapse; }
 th { position: sticky; top: 0; background: var(--bg); text-align: left; font-weight: 600; }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+#items th { white-space: normal; vertical-align: bottom; }
+#items th button { text-align: left; }
+#items td.wrap { white-space: normal; min-width: 165px; }
+/* The name stays visible when a narrow window scrolls sideways. */
+#items th:first-child, #items td:first-child { position: sticky; left: 0; background: var(--bg); }
+#items th:first-child { z-index: 1; }
+#items tr.selected td:first-child { background: var(--sel); }
 tr[data-id] { cursor: pointer; }
 tr.selected { background: var(--sel); }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; padding: 18px; }
