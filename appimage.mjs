@@ -13,7 +13,7 @@ const backups = () => (existsSync(auto) ? readdirSync(auto).filter((f) => f.ends
 const seed = (name) => { mkdirSync(join(DATA, "Current", "photos"), { recursive: true });
   writeFileSync(join(DATA, "Current", "manifest.json"), JSON.stringify({ schemaVersion: 6, format: "keyboard-manager-zip", meta: { version: "0.11.0", createdAt: 1, updatedAt: 1, language: "de" }, lists: {},
     boards: [{ id: "b1", name, purchasePrice: 349.99 }], keycapSets: [], artisanSets: [], switchSets: [], pcbs: [], photos: [] })); };
-spawn("openbox", [], { stdio: "ignore" });
+spawn("openbox", [], { stdio: "ignore" }); await wait(1000); // a window opened before the window manager is ready stays hidden
 async function launch(name, env = {}) {
   const child = spawn(file, [], { env: { ...process.env, ...env }, detached: true }); let out = "", exit = null;
   child.stdout.on("data", (d) => { out += d; }); child.stderr.on("data", (d) => { out += d; }); child.on("exit", (c) => { exit = c; });
@@ -35,6 +35,18 @@ try {
   for (let i = 0; i < 20 && !backups().length; i++) await wait(500);
   check("page works: daily backup written", backups().length > 0, backups());
   check("collection kept", JSON.parse(readFileSync(join(DATA, "Current", "manifest.json"), "utf8")).boards[0].name === "Alpha");
+  // Reports from the AppImage: its bundled GTK needs the dialogs and the print module. Without a remote control, by mouse.
+  const mouse = async (x, y, ms) => { run("xdotool", "mousemove", String(x), String(y), "click", "1"); await wait(ms); };
+  const screen = (n) => run("import", "-window", "root", `shots/${n}.png`);
+  const xlsx = resolve("bericht.xlsx");
+  await mouse(110, 596, 1000); screen("scope"); run("xdotool", "key", "Return"); await wait(2500); screen("save-dialog");
+  run("xdotool", "key", "ctrl+a"); run("xdotool", "type", "--delay", "40", xlsx); await wait(500); run("xdotool", "key", "Return"); await wait(2500); screen("saved"); run("xdotool", "key", "Return"); await wait(1000);
+  check("Excel file written", existsSync(xlsx));
+  const t0 = Math.floor(Date.now() / 1000) - 1;
+  await mouse(110, 633, 1000); run("xdotool", "key", "Return"); await wait(5000); screen("print-dialog");
+  await mouse(405, 318, 1500); await mouse(903, 718, 6000); screen("after-print");
+  const pdf = run("bash", "-c", `find "$HOME" "$PWD" -name '*.pdf' -newermt @${t0} 2>/dev/null | head -1`);
+  check("PDF printed", !!pdf, pdf);
   await app.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
 console.log(failed ? `${failed} FAILED` : "ALL PASSED"); process.exit(failed ? 1 : 0);

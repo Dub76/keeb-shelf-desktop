@@ -37,7 +37,7 @@ try {
   check("Excel file written", existsSync(xlsx));
   if (existsSync(xlsx)) check("Excel has the entries", ["Olivia", "120,50"].every((x) => execFileSync("unzip", ["-p", xlsx, "xl/worksheets/sheet3.xml"], { encoding: "utf8" }).includes(x)));
   await click('[data-action="report-print"]', 500); await click('#report-scope button[value="ok"]', 5000); screen("print-dialog");
-  const before = Date.now(); keys("Return"); await wait(6000); screen("after-print");
+  const before = Date.now(); execFileSync("xdotool", ["mousemove", "405", "318", "click", "1"]); await wait(1500); screen("print-to-file"); execFileSync("xdotool", ["mousemove", "903", "718", "click", "1"]); await wait(6000); screen("after-print");
   const pdf = execFileSync("bash", ["-c", `find "$HOME" "$PWD" -name '*.pdf' -newermt @${Math.floor(before / 1000) - 1} 2>/dev/null | head -1`], { encoding: "utf8" }).trim();
   check("PDF printed", !!pdf, pdf);
   if (pdf) { const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }); check("PDF has cover and entries", ["Alpha", "Olivia", "349,99"].every((x) => text.includes(x)), text.slice(0, 700)); execFileSync("pdftoppm", ["-r", "50", "-png", pdf, "shots/pdf"]); }
