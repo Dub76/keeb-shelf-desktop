@@ -42,11 +42,19 @@ try {
   await mouse(110, 596, 1000); screen("scope"); run("xdotool", "key", "Return"); await wait(2500); screen("save-dialog");
   run("xdotool", "key", "ctrl+a"); run("xdotool", "type", "--delay", "40", xlsx); await wait(500); run("xdotool", "key", "Return"); await wait(2500); screen("saved"); run("xdotool", "key", "Return"); await wait(1000);
   check("Excel file written", existsSync(xlsx));
-  const t0 = Math.floor(Date.now() / 1000) - 1;
-  await mouse(110, 633, 1000); run("xdotool", "key", "Return"); await wait(5000); screen("print-dialog");
-  await mouse(405, 318, 1500); await mouse(903, 718, 6000); screen("after-print");
-  const pdf = run("bash", "-c", `find "$HOME" "$PWD" -name '*.pdf' -newermt @${t0} 2>/dev/null | head -1`);
-  check("PDF printed", !!pdf, pdf);
+  const print = async (name, x) => {
+    const t0 = Math.floor(Date.now() / 1000) - 1;
+    console.log(name, "cwd:", run("bash", "-c", "for p in $(pgrep -x keyboard-manage); do readlink /proc/$p/cwd; done"), "documents:", run("bash", "-c", "grep DOCUMENTS ~/.config/user-dirs.dirs || echo none"));
+    await mouse(110, 633, 1000); run("xdotool", "key", "Return"); await wait(5000);
+    await mouse(405, 318, 1500); screen(`${name}-selected`); await mouse(903, 718, 6000); screen(`${name}-after`);
+    const pdf = run("bash", "-c", `find "$HOME" "$PWD" /tmp -name '*.pdf' -newermt @${t0} 2>/dev/null | head -1`);
+    check(`PDF printed (${name})`, !!pdf, pdf + " " + x.out.slice(-300));
+  };
+  await print("no-documents-folder", app);
   await app.close();
+  run("bash", "-c", "sudo apt-get install -y -q xdg-user-dirs && xdg-user-dirs-update");
+  const normal = await launch("with-user-dirs");
+  await print("documents-folder", normal);
+  await normal.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
 console.log(failed ? `${failed} FAILED` : "ALL PASSED"); process.exit(failed ? 1 : 0);

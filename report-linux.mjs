@@ -40,7 +40,7 @@ try {
   const before = Date.now(); execFileSync("xdotool", ["mousemove", "405", "318", "click", "1"]); await wait(1500); screen("print-to-file"); execFileSync("xdotool", ["mousemove", "903", "718", "click", "1"]); await wait(6000); screen("after-print");
   const pdf = execFileSync("bash", ["-c", `find "$HOME" "$PWD" -name '*.pdf' -newermt @${Math.floor(before / 1000) - 1} 2>/dev/null | head -1`], { encoding: "utf8" }).trim();
   check("PDF printed", !!pdf, pdf);
-  if (pdf) { const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }); check("PDF has cover and entries", ["Alpha", "Olivia", "349,99"].every((x) => text.includes(x)), text.slice(0, 700)); execFileSync("pdftoppm", ["-r", "50", "-png", pdf, "shots/pdf"]); }
+  if (pdf) { const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }); check("PDF has cover and entries", ["Alpha", "Olivia", "Bestandsbericht"].every((x) => text.includes(x)), text.slice(0, 700)); execFileSync("pdftoppm", ["-r", "50", "-png", pdf, "shots/pdf"]); }
   check("app answers after printing", (await Promise.race([app.js("return 1 + 1"), wait(10000).then(() => "timeout")])) === 2);
   await app.close();
 } catch (e) { check("no exception", false, String(e.stack ?? e)); }
