@@ -13,6 +13,7 @@ import { csvFileName, exportCsv, previewCsv, type Preview, type RowIssue } from 
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
 import { buildReport, details, kitPricesText, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
 import { availableSwitches, clearImportWarnings, keepKitPrices, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
+import { repair } from "./repair.ts";
 import { emptyQuery, FILTERS, filterValues, activeFilters, query, sorts, type Query, type Sort } from "./query.ts";
 import { dateTime, language, locale, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 
@@ -100,8 +101,9 @@ async function load() {
     state.photosDir = await invoke<string>("photos_dir");
     state.backup = await invoke("backup_status");
     state.version ||= await getVersion();
-    state.manifest = normalize(await invoke<Manifest>("load"));
-    setLanguage(state.manifest.meta?.language);
+    const loaded = await invoke<Manifest>("load");
+    setLanguage(loaded.meta?.language);
+    state.manifest = normalize(repair(loaded));
     clearPreviews();
     // A reload (backup import) replaces everything; held photo files went with the old data.
     state.undo = null;
