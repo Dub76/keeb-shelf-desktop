@@ -827,15 +827,19 @@ function confirmCsvImport(p: Preview, label: string, src: string): Promise<boole
 }
 
 async function importCsvFile() {
-  if (!(await confirmDiscard())) return;
   const src = await open({ multiple: false, filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });
   if (!src || Array.isArray(src)) return;
-  const label = t(KINDS[state.kind].label);
+  const kind = state.kind;
+  const label = t(KINDS[kind].label);
   try {
-    const p = previewCsv(await invoke<string>("read_text_file", { path: src }), state.kind, state.manifest!);
+    let text: string;
+    state.busy = true; // a file in a cloud folder can take long; the section stays open meanwhile
+    try { text = await invoke<string>("read_text_file", { path: src }); } finally { state.busy = false; }
+    if (!(await confirmDiscard())) return;
+    const p = previewCsv(text, kind, state.manifest!);
     if (!(await confirmCsvImport(p, label, src))) return;
     const next: Manifest = structuredClone(state.manifest!);
-    (next[state.kind] ??= []).push(...p.items);
+    (next[kind] ??= []).push(...p.items);
     if (await persist(next, { done: p.items.length === 1 ? t("1 Eintrag wurde aus CSV importiert.") : t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
       state.page = "inventory";
       state.draft = null;
