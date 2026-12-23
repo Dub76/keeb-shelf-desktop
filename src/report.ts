@@ -3,7 +3,7 @@
 
 import { KINDS, KIND_ORDER, type Kind } from "./fields.ts";
 import { availableSwitches, type Manifest } from "./relations.ts";
-import { dateTime, locale, money, shortDate, t } from "./i18n.ts";
+import { dateTime, entryCount, locale, money, shortDate, t } from "./i18n.ts";
 
 type Item = Record<string, any>;
 export type Value = string | number | { date: number } | { url: string };
@@ -228,7 +228,7 @@ function sectionSheet(sec: Section): { xml: string; links: string[] } {
   const last = columnName(sec.columns.length);
   const rows = [
     row(1, [str("A1", sec.title, 1)]),
-    row(2, [str("A2", t("{0} Einträge", sec.rows.length), 2)]),
+    row(2, [str("A2", entryCount(sec.rows.length), 2)]),
     row(4, sec.columns.map((c, i) => str(`${columnName(i + 1)}4`, c.title, 3))),
   ];
   const links: [string, string][] = [];
@@ -325,7 +325,7 @@ export function printHtml(r: Report, photoSrc: ((photoId: string) => string | un
   const cover = `<section class="cover"><header><h1>Keeb Shelf</h1><p>${t("Bestandsbericht")}</p></header>
     <dl><dt>${t("Erstellt")}</dt><dd>${xmlEscape(dateTime(r.createdAt))}</dd><dt>App-Version</dt><dd>${xmlEscape(r.appVersion)}</dd>
     <dt>${t("Umfang")}</dt><dd>${xmlEscape(scopeLabel(r))}</dd><dt>${t("Filter")}</dt><dd>${xmlEscape(filterLabel(r))}</dd></dl>
-    <p class="total">${t("{0} Einträge", total)}</p>
+    <p class="total">${entryCount(total)}</p>
     <ul>${r.sections.map((sec) => `<li>${xmlEscape(sec.title)}: ${sec.rows.length}</li>`).join("")}</ul></section>`;
   const sections = r.sections.map((sec) => {
     const shown = sec.columns.map((c, i) => ({ ...c, i })).filter((c) => c.pdf);
@@ -336,7 +336,7 @@ export function printHtml(r: Report, photoSrc: ((photoId: string) => string | un
       if (src) images++;
       return `<tr>${photoSrc ? `<td class="photo">${src ? `<img src="${xmlEscape(src)}" alt="">` : ""}</td>` : ""}${shown.map((c) => `<td>${xmlEscape(display(row.values[c.i]))}</td>`).join("")}</tr>`;
     }).join("");
-    return `<section class="report-section"><h2>${xmlEscape(sec.title)}</h2><p class="meta">${t("{0} Einträge", sec.rows.length)}${sec.filter ? ` · ${xmlEscape(t("Filter: {0}", sec.filter))}` : ""}</p>
+    return `<section class="report-section"><h2>${xmlEscape(sec.title)}</h2><p class="meta">${entryCount(sec.rows.length)}${sec.filter ? ` · ${xmlEscape(t("Filter: {0}", sec.filter))}` : ""}</p>
       ${sec.rows.length ? `<table><thead>${head}</thead><tbody>${body}</tbody></table>` : `<p class="meta">${t("Keine Einträge in diesem Bereich.")}</p>`}</section>`;
   }).join("");
   return cover + sections;

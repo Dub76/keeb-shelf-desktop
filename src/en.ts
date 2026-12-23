@@ -2,6 +2,10 @@
 // i18n.test.ts checks that every translated source text and every form label has an entry.
 export const EN: Record<string, string> = {
   "(auf {0})": "(on {0})",
+  "1 Eintrag": "1 entry",
+  "1 Eintrag importieren": "Import 1 entry",
+  "1 Eintrag wurde aus CSV importiert.": "1 entry was imported from CSV.",
+  "1 Foto · Version {0}": "1 photo · Version {0}",
   "3 PIN": "3 PIN",
   "5 PIN": "5 PIN",
   "Abbrechen": "Cancel",

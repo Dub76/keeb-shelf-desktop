@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { EN } from "./en.ts";
 import { KINDS, KIND_ORDER } from "./fields.ts";
-import { money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
+import { entryCount, money, setLanguage, shortDate, t, translateError } from "./i18n.ts";
 import { buildReport } from "./report.ts";
 import { FILTERS, sorts } from "./query.ts";
 import { statistics } from "./stats.ts";
@@ -76,4 +76,12 @@ test("German messages from the Rust side have English entries and are translated
   } finally {
     setLanguage("de");
   }
+});
+
+test("one entry is singular in both languages", () => {
+  setLanguage("de");
+  assert.deepEqual([0, 1, 2].map(entryCount), ["0 Einträge", "1 Eintrag", "2 Einträge"]);
+  setLanguage("en");
+  assert.deepEqual([1, 2].map(entryCount), ["1 entry", "2 entries"]);
+  setLanguage("de");
 });
