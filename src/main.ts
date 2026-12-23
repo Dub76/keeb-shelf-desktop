@@ -119,6 +119,10 @@ async function load() {
     state.manifest = null;
     state.loadError = String(e);
   }
+  // Together with the new data, so the page never shows an editor without its entry.
+  state.selection = [];
+  state.draft = null;
+  state.dirty = false;
   render();
 }
 
@@ -128,9 +132,6 @@ const CHANGED_ELSEWHERE = "Die Sammlung wurde inzwischen auf einem anderen Compu
 async function reloadChanged() {
   const reload = await ask(t("Die Sammlung wurde inzwischen auf einem anderen Computer geändert. Deine letzte Änderung ist nicht gespeichert. Beim Neuladen geht sie verloren."), { title: "Keeb Shelf", kind: "warning", okLabel: t("Neu laden"), cancelLabel: t("Abbrechen") });
   if (!reload) return;
-  state.selection = [];
-  state.draft = null;
-  state.dirty = false;
   await load();
 }
 
@@ -602,7 +603,8 @@ async function exportBackup() {
   try {
     // export_zip copies the stored file; the Mac app rejects damaged values in it.
     if (state.repaired) {
-      await invoke("save", { manifest: state.manifest });
+      state.busy = true;
+      try { await invoke("save", { manifest: state.manifest }); } finally { state.busy = false; }
       state.repaired = false;
     }
     const macReadable = await invoke<boolean>("export_zip", { dest });
@@ -656,9 +658,6 @@ async function restoreBackup(src: string): Promise<boolean> {
   state.busy = true;
   try {
     const previous = await invoke<string | null>("import_zip", { src });
-    state.selection = [];
-    state.draft = null;
-    state.dirty = false;
     await load();
     const m = state.manifest!;
     const done = t("Importiert: {0} Keyboards, {1} Keycap-Sets, {2} Artisans, {3} Switches, {4} PCBs, {5} Fotos.", m.boards.length, m.keycapSets.length, m.artisanSets.length, m.switchSets.length, (m.pcbs ?? []).length, m.photos.length);
@@ -741,9 +740,6 @@ async function switchDataFolder(choose: boolean) {
     state.busy = true;
     renderBackups();
     await invoke("switch_data_folder", { path });
-    state.selection = [];
-    state.draft = null;
-    state.dirty = false;
     await load();
     backupNote = t("Der Datenordner wurde gewechselt.");
   } catch (e) {
@@ -827,15 +823,19 @@ function confirmCsvImport(p: Preview, label: string, src: string): Promise<boole
 }
 
 async function importCsvFile() {
-  if (!(await confirmDiscard())) return;
   const src = await open({ multiple: false, filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });
   if (!src || Array.isArray(src)) return;
-  const label = t(KINDS[state.kind].label);
+  const kind = state.kind;
+  const label = t(KINDS[kind].label);
   try {
-    const p = previewCsv(await invoke<string>("read_text_file", { path: src }), state.kind, state.manifest!);
+    let text: string;
+    state.busy = true; // a file in a cloud folder can take long; the section stays open meanwhile
+    try { text = await invoke<string>("read_text_file", { path: src }); } finally { state.busy = false; }
+    if (!(await confirmDiscard())) return;
+    const p = previewCsv(text, kind, state.manifest!);
     if (!(await confirmCsvImport(p, label, src))) return;
     const next: Manifest = structuredClone(state.manifest!);
-    (next[state.kind] ??= []).push(...p.items);
+    (next[kind] ??= []).push(...p.items);
     if (await persist(next, { done: p.items.length === 1 ? t("1 Eintrag wurde aus CSV importiert.") : t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
       state.page = "inventory";
       state.draft = null;
@@ -921,6 +921,7 @@ aboutDialog.addEventListener("click", (e) => {
 async function changeLanguage(value: string) {
   const next: Manifest = structuredClone(state.manifest!);
   next.meta = { ...(next.meta ?? {}), language: value === "en" ? "en" : "de" };
+  state.busy = true; // another save meanwhile would be replaced by this older copy
   try {
     await invoke("save", { manifest: next });
     state.manifest = next;
@@ -929,6 +930,8 @@ async function changeLanguage(value: string) {
     if (state.draft) state.rawDate = state.draft.purchaseDate ? shortDate(state.draft.purchaseDate) : state.rawDate;
   } catch (e) {
     await message(t("Speichern fehlgeschlagen: {0}", errText(e)), { title: "Keeb Shelf", kind: "error" });
+  } finally {
+    state.busy = false;
   }
   render();
 }
