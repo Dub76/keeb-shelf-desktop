@@ -338,6 +338,7 @@ export const EN: Record<string, string> = {
   "Ungespeicherte Änderungen verwerfen?": "Discard unsaved changes?",
   "Ungültige Foto-ID „{0}“.": "Invalid photo ID “{0}”.",
   "Ungültige ID „{0}“ in „{1}“.": "Invalid ID “{0}” in “{1}”.",
+  "Unlesbarer Wert bei „{0}“: {1}": "Unreadable value in “{0}”: {1}",
   "Ungültiger Eintrag für das Foto.": "Invalid entry for the photo.",
   "Ungültiger Pfad im Paket: {0}": "Invalid path in the package: {0}",
   "Ungültiger Wert für {0}: {1}": "Invalid value for {0}: {1}",
