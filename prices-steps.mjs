@@ -26,6 +26,12 @@ export async function priceSteps({ app, check, stored, wait, shot, confirmDialog
   const row = await app.js(`document.querySelector('#items [data-id="k1"]').textContent`);
   check("list shows both prices", row.includes("120,50") && row.includes("45,50"), row);
   check("editor fits", await app.js(`(() => { const e = document.querySelector(".editor"); return e.scrollWidth <= e.clientWidth; })()`));
+  // Typing on while the save is still running must not be lost.
+  await app.js(`(() => { const put = (v) => { const e = document.querySelector("#f-notes"); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }; put("eins"); document.querySelector('[data-action="save"]').click(); put("eins zwei"); return true; })()`);
+  await wait(1200);
+  check("text typed during a save stays and is unsaved", keycaps("k1").notes === "eins" && await app.js(`document.querySelector("#f-notes").value === "eins zwei" && !document.querySelector('[data-action="save"]').disabled`), JSON.stringify(keycaps("k1").notes));
+  await save();
+  check("second save has the whole text", keycaps("k1").notes === "eins zwei", JSON.stringify(keycaps("k1").notes));
   // The smallest window: scroll sideways to the prices, then select another entry.
   await app.js(`(document.querySelector("#app").style.width = "980px", document.querySelector("#items").scrollLeft = 999, true)`); await wait(200);
   const left = await app.js(`document.querySelector("#items").scrollLeft`);
