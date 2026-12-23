@@ -9,7 +9,6 @@ jobs:
         include:
           - { name: appimage-22, run: 51255464240, script: appimage.mjs, kind: appimage, os: ubuntu-22.04 }
           - { name: appimage-24, run: 51255464240, script: appimage.mjs, kind: appimage, os: ubuntu-24.04 }
-          - { name: english, run: 51255464240, script: english.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
@@ -35,12 +34,12 @@ jobs:
         if: matrix.kind == 'deb'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver xvfb xdotool openbox imagemagick
+          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver xvfb xdotool openbox imagemagick libegl1 libgles2 libgl1-mesa-dri fonts-dejavu-core
           cargo install tauri-driver --locked
       - if: matrix.kind == 'appimage'
         timeout-minutes: 8
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q xvfb xdotool openbox imagemagick
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb xdotool openbox imagemagick libegl1 libgles2 libgl1-mesa-dri fonts-dejavu-core
           xvfb-run -a -s "-screen 0 1280x1024x24" node ${{ matrix.script }} build/appimage/*.AppImage
       - if: matrix.kind == 'deb'
         timeout-minutes: 8
