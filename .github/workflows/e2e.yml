@@ -7,8 +7,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: appimage-22, run: 51255464240, script: appimage.mjs, kind: appimage, os: ubuntu-22.04 }
-          - { name: appimage-24, run: 51255464240, script: appimage.mjs, kind: appimage, os: ubuntu-24.04 }
+          - { name: starts-22, run: 51255464240, script: starts.mjs, kind: appimage, os: ubuntu-22.04 }
+          - { name: starts-22-again, run: 51255464240, script: starts.mjs, kind: appimage, os: ubuntu-22.04 }
+          - { name: starts-24, run: 51255464240, script: starts.mjs, kind: appimage, os: ubuntu-24.04 }
+          - { name: report-linux, run: 51255464240, script: report-linux.mjs, kind: deb }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
@@ -34,7 +36,7 @@ jobs:
         if: matrix.kind == 'deb'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver xvfb xdotool openbox imagemagick libegl1 libgles2 libgl1-mesa-dri fonts-dejavu-core
+          sudo apt-get install -y -q ./build/deb/*.deb webkit2gtk-driver poppler-utils unzip xvfb xdotool openbox imagemagick libegl1 libgles2 libgl1-mesa-dri fonts-dejavu-core
           cargo install tauri-driver --locked
       - if: matrix.kind == 'appimage'
         timeout-minutes: 8
