@@ -7,15 +7,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: prices, run: 51277541410, script: prices.mjs, kind: nsis }
-          - { name: report, run: 51277541410, script: report.mjs, kind: nsis }
-          - { name: english, run: 51277541410, script: english.mjs, kind: nsis }
-          - { name: comfort, run: 51277541410, script: comfort.mjs, kind: nsis }
-          - { name: editor, run: 51277541410, script: editor.mjs, kind: nsis }
-          - { name: window, run: 51277541410, script: window.mjs, kind: nsis }
-          - { name: linux, run: 51277541410, script: linux.mjs, kind: deb }
-          - { name: prices-linux, run: 51277541410, script: prices-linux.mjs, kind: deb }
-          - { name: report-linux, run: 51277541410, script: report-linux.mjs, kind: deb }
+          - { name: prices, run: 51287086811, script: prices.mjs, kind: nsis }
+          - { name: editor, run: 51287086811, script: editor.mjs, kind: nsis }
+          - { name: photos, run: 51287086811, script: photos.mjs, kind: nsis }
+          - { name: restore, run: 51287086811, script: restore.mjs, kind: nsis }
+          - { name: comfort, run: 51287086811, script: comfort.mjs, kind: nsis }
+          - { name: report, run: 51287086811, script: report.mjs, kind: nsis }
+          - { name: linux, run: 51287086811, script: linux.mjs, kind: deb }
+          - { name: prices-linux, run: 51287086811, script: prices-linux.mjs, kind: deb }
+          - { name: report-linux, run: 51287086811, script: report-linux.mjs, kind: deb }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90

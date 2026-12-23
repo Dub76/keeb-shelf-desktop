@@ -3,7 +3,8 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 export const seedLists = {
-  keycapSets: [{ id: "k1", name: "Olivia", status: "Im Besitz", kits: ["Base", "Novelties"], photoIds: [] }, { id: "k2", name: "Botanical", kits: ["Base", "Base2"], photoIds: [] }],
+  keycapSets: [{ id: "k1", name: "Olivia", status: "Im Besitz", kits: ["Base", "Novelties"], photoIds: [] }, { id: "k2", name: "Botanical", kits: ["Base", "Base2"], photoIds: [] },
+    { id: "k9", name: "Kaputt", kits: 5, kitPrices: "x", purchasePrice: { a: 1 }, photoIds: "x" }], // damaged on purpose
   switchSets: [{ id: "s1", name: "Ink", quantity: 90, installations: [], photoIds: [] }],
 };
 export async function priceSteps({ app, check, stored, wait, shot, confirmDialog, pickFile }) {
@@ -12,6 +13,11 @@ export async function priceSteps({ app, check, stored, wait, shot, confirmDialog
   const set = async (sel, v) => { await app.js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`); await wait(100); };
   const click = async (sel, ms = 500) => { await app.js(`(setTimeout(() => document.querySelector(${JSON.stringify(sel)}).click(), 0), true)`); await wait(ms); };
   const save = () => click('[data-action="save"]', 1000);
+  await click('[data-kind="keycapSets"]'); await click('#items [data-id="k9"]');
+  check("damaged entry opens", await app.js(`document.querySelectorAll("#items [data-id]").length === 3 && document.querySelector("#f-name")?.value === "Kaputt"`));
+  await set("#f-name", "Repariert"); await save(); await shot("damaged");
+  const k9 = keycaps("k9");
+  check("damaged entry saved with valid types", k9.name === "Repariert" && Array.isArray(k9.kits) && Array.isArray(k9.photoIds) && k9.purchasePrice === undefined && k9.notes.includes('{"a":1}'), JSON.stringify(k9));
   await click('[data-kind="keycapSets"]'); await click('#items [data-id="k1"]');
   await set("#f-purchasePrice", "120,50"); await set('[data-kit-price="Novelties"]', "45,5"); await save();
   same("set price saved", keycaps("k1").purchasePrice, 120.5);
