@@ -179,14 +179,15 @@ function validate(draft: Item): string | null {
 
 async function saveDraft() {
   const draft = state.draft!;
+  const kind = state.kind; // stays the same if another section opens meanwhile
   const edits = state.edits;
-  const price = priceKey(state.kind);
+  const price = priceKey(kind);
   if (price) setOrDelete(draft, price, state.rawPrice.trim() ? parsePrice(state.rawPrice) : undefined);
-  if (state.kind === "keycapSets") {
+  if (kind === "keycapSets") {
     const prices = (draft.kits ?? []).map((k: string) => [k, parsePrice(state.rawKitPrices[k] ?? "")]).filter(([, p]: [string, number | undefined]) => p !== undefined);
     setOrDelete(draft, "kitPrices", prices.length ? Object.fromEntries(prices) : undefined);
   }
-  if (state.kind === "boards") {
+  if (kind === "boards") {
     setOrDelete(draft, "purchaseDate", state.rawDate.trim() ? parseDate(state.rawDate) : undefined);
   }
   const problem = validate(draft);
@@ -196,26 +197,26 @@ async function saveDraft() {
   const next: Manifest = structuredClone(state.manifest!);
   if (state.isNew && state.copyOf) {
     state.busy = true; // no second save while the photos are copied
-    try { await copyPhotos(state.copyOf, draft, next); } finally { state.busy = false; }
+    try { await copyPhotos(state.copyOf, draft, next, kind); } finally { state.busy = false; }
   }
-  next[state.kind] ??= [];
-  const list = next[state.kind] as Item[];
+  next[kind] ??= [];
+  const list = next[kind] as Item[];
   const index = list.findIndex((i) => i.id === draft.id);
   if (index >= 0) list[index] = structuredClone(draft);
   else list.push(structuredClone(draft));
-  if (state.kind === "boards") {
+  if (kind === "boards") {
     for (const s of next.switchSets) {
       const kept = (s.installations ?? []).filter((i: Item) => i.boardId !== draft.id);
       const here = state.boardSwitches.find((b) => b.switchId === s.id);
       s.installations = here?.quantity ? [...kept, { boardId: draft.id, quantity: here.quantity }] : kept;
     }
   }
-  if (await persist(next)) {
+  if (await persist(next) && state.draft === draft) { // not if another entry was opened meanwhile
     state.isNew = false;
     state.copyOf = null;
     // Text typed while the save ran is not in it yet: keep the draft and leave it unsaved.
     if (state.edits === edits) {
-      state.draft = structuredClone((next[state.kind] as Item[]).find((i) => i.id === draft.id)!);
+      state.draft = structuredClone((next[kind] as Item[]).find((i) => i.id === draft.id)!);
       state.dirty = false;
     }
   }
@@ -224,12 +225,12 @@ async function saveDraft() {
 
 // Copies the photo files of the source onto the duplicate. A file that fails is reported and skipped;
 // files of a save that then fails are removed by prune_orphan_photos at the next start.
-async function copyPhotos(source: Item, draft: Item, next: Manifest) {
+async function copyPhotos(source: Item, draft: Item, next: Manifest, kind: Kind) {
   draft.photoIds = [];
   delete draft.mainPhotoId;
   for (const p of photosOf(source)) {
     try {
-      const rec = await invoke<Item>("add_photo", { path: await photoPath(p), ownerType: KINDS[state.kind].ownerType, ownerId: draft.id });
+      const rec = await invoke<Item>("add_photo", { path: await photoPath(p), ownerType: KINDS[kind].ownerType, ownerId: draft.id });
       for (const k of ["name", "width", "height"]) if (p[k] !== undefined) rec[k] = p[k];
       next.photos.push(rec);
       draft.photoIds.push(rec.id);
@@ -256,12 +257,13 @@ async function duplicateEntry(id: string) {
 
 // Deletes a saved entry: the open one or one from the context menu or detail view.
 async function deleteEntry(draft: Item): Promise<boolean> {
-  const label = draft.name || t(KINDS[state.kind].singular);
+  const kind = state.kind;
+  const label = draft.name || t(KINDS[kind].singular);
   if (!(await ask(t("„{0}“ löschen? Rückgängig machen geht bis zur nächsten Änderung.", label), { title: "Keeb Shelf", kind: "warning", okLabel: t("Löschen"), cancelLabel: t("Abbrechen") }))) return false;
   const next: Manifest = structuredClone(state.manifest!);
-  next[state.kind] = (next[state.kind] as Item[]).filter((i) => i.id !== draft.id);
+  next[kind] = (next[kind] as Item[]).filter((i) => i.id !== draft.id);
   const removedPhotos = state.manifest!.photos.filter((p) => (draft.photoIds ?? []).includes(p.id));
-  if (state.kind === "boards") {
+  if (kind === "boards") {
     for (const s of next.switchSets) s.installations = (s.installations ?? []).filter((i: Item) => i.boardId !== draft.id);
   }
   const deleted = await persist(next, { done: t("„{0}“ wurde gelöscht.", label), undone: t("„{0}“ wurde wiederhergestellt.", label), photos: removedPhotos });
@@ -300,6 +302,7 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[], finish?: (it
   if (!sources.length || state.busy) return;
   if (state.isNew && state.draft?.id === ownerId) return message(t("Bitte zuerst speichern, dann Fotos hinzufügen."), { title: "Keeb Shelf" });
   if (!items().some((i) => i.id === ownerId)) return;
+  const kind = state.kind; // stays the same if another section opens meanwhile
   const next: Manifest = structuredClone(state.manifest!);
   const failed: PhotoSource[] = [];
   const errors: string[] = [];
@@ -309,7 +312,7 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[], finish?: (it
   try {
     for (const source of sources) {
       try {
-        next.photos.push(await source.add(KINDS[state.kind].ownerType, ownerId));
+        next.photos.push(await source.add(KINDS[kind].ownerType, ownerId));
       } catch (e) {
         failed.push(source);
         errors.push(`${source.label}: ${errText(e)}`);
@@ -320,10 +323,10 @@ async function addPhotosTo(ownerId: string, sources: PhotoSource[], finish?: (it
     document.body.classList.remove("working");
   }
   const added = sources.length - failed.length;
-  if (added) finish?.((next[state.kind] as Item[]).find((i) => i.id === ownerId)!, failed);
+  if (added) finish?.((next[kind] as Item[]).find((i) => i.id === ownerId)!, failed);
   if (added && (await persist(next))) {
     syncDraftPhotos();
-    state.notice = t("{0} Foto(s) zu „{1}“ hinzugefügt.", added, itemName(state.kind, ownerId));
+    state.notice = t("{0} Foto(s) zu „{1}“ hinzugefügt.", added, itemName(kind, ownerId));
   }
   render();
   if (errors.length) await message(errors.join("\n"), { title: t("Foto nicht übernommen"), kind: "error" });
