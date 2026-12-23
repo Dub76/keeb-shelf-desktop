@@ -129,17 +129,21 @@ export function parsePrice(text: string): number | undefined {
 }
 
 // Price texts after the kit lines changed. A kit renamed in place keeps its price, like in the macOS app.
+// While its name equals another kit's name, the price waits under the line number.
 export function keepKitPrices(prices: Record<string, string>, oldLines: string[], newLines: string[]): Record<string, string> {
-  const next = { ...prices };
+  const waiting = (n: number) => `\n${n}`; // no kit name contains a line break
   const [before, after] = [oldLines, newLines].map((lines) => lines.map((l) => l.trim()));
-  if (before.length !== after.length) {
-    delete next[""]; // a cleared name keeps its price only until lines are added or removed
-    return next;
-  }
+  // A cleared or doubled name keeps its price only until lines are added or removed.
+  if (before.length !== after.length) return Object.fromEntries(Object.entries(prices).filter(([k]) => k && !k.startsWith("\n")));
+  const next = { ...prices };
+  const move = (from: string, to: string) => { next[to] = next[from]; delete next[from]; };
   before.forEach((old, n) => {
-    if (old === after[n] || after.includes(old) || next[old] === undefined || next[after[n]] !== undefined) return;
-    next[after[n]] = next[old];
-    delete next[old];
+    if (old === after[n] || next[old] === undefined || next[waiting(n)] !== undefined) return;
+    if (!after.some((name, m) => name === old && next[waiting(m)] === undefined)) move(old, waiting(n));
+  });
+  after.forEach((name, n) => {
+    if (next[waiting(n)] === undefined || after.filter((other) => other === name).length > 1) return;
+    if (next[name] === undefined || !before.includes(name)) move(waiting(n), name);
   });
   return next;
 }
