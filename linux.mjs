@@ -77,10 +77,10 @@ try {
   await app.shot("restart");
   check("appearance kept", (await app.js(`return document.querySelector("#appearance").value`)) === "dark");
   await app.close(); await wait(1500);
-  // From the published 0.11.1 to this build, as a user installs it.
+  // From the published 0.11.2 to this build, as a user installs it.
   const deb = resolve("build/deb", readdirSync("build/deb").find((f) => f.endsWith(".deb"))), next = deb.match(/_(\d+\.\d+\.\d+)_/)[1], old = resolve("old.deb");
-  writeFileSync(old, Buffer.from(await (await fetch("https://github.com/Dub76/keeb-shelf-desktop/releases/download/desktop-v0.11.1/Keeb.Shelf_0.11.1_amd64.deb")).arrayBuffer()));
-  for (const [file, version] of [[old, "0.11.1"], [deb, next]]) {
+  writeFileSync(old, Buffer.from(await (await fetch("https://github.com/Dub76/keeb-shelf-desktop/releases/download/desktop-v0.11.2/Keeb.Shelf_0.11.2_amd64.deb")).arrayBuffer()));
+  for (const [file, version] of [[old, "0.11.2"], [deb, next]]) {
     execFileSync("sudo", ["apt-get", "install", "-y", "-q", "--allow-downgrades", file], { stdio: "inherit" });
     app = await start();
     check(`${version} shows the data`, !!(await app.until(`["Alpha", "Gamma", "Version ${version}"].every((x) => document.body.textContent.includes(x))`)));
