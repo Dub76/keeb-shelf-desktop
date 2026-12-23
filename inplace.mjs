@@ -10,7 +10,18 @@ try {
   execFileSync(old, ["/S"]);
   seed(manifest([{ id: "b1", name: "Testboard" }]));
   const app = await start();
-  check("update offered", await app.until(`document.querySelector('[data-action="install-update"]')?.textContent.includes("0.11.2")`, 60));
+  const offered = `document.querySelector('[data-action="install-update"]')?.textContent.includes("0.11.2")`;
+  if (!(await app.until(offered, 15))) {
+    // Test machines share their addresses, so GitHub's limit for anonymous requests is often used up.
+    const url = "https://api.github.com/repos/Dub76/keeb-shelf-desktop/releases?per_page=30";
+    const answer = await app.js(`fetch(${JSON.stringify(url)}).then(async (r) => r.status + " remaining " + r.headers.get("x-ratelimit-remaining") + " " + (r.ok ? "" : (await r.text()).slice(0, 90)), String)`);
+    console.log("no offer at start; the page gets:", answer);
+    check("only the request limit prevents the offer", /^(403|429) /.test(answer), answer);
+    // Same list, read with the token of the workflow; everything after it is the real way.
+    const list = (await (await fetch(url, { headers: { authorization: `Bearer ${process.env.GH_TOKEN}` } })).json()).map(({ tag_name, html_url, draft, prerelease }) => ({ tag_name, html_url, draft, prerelease }));
+    await app.js(`(() => { const real = window.fetch; window.fetch = (u, o) => String(u).startsWith("https://api.github.com/") ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(list))})) : real(u, o); document.querySelector('[data-action="check-updates"]').click(); return true; })()`);
+  }
+  check("update offered", await app.until(offered, 30));
   await app.js(`document.querySelector('[data-action="install-update"]').click()`);
   check("first question", click("Jetzt laden") === "Jetzt laden");
   check("second question after download", click("Installieren", 120) === "Installieren");
