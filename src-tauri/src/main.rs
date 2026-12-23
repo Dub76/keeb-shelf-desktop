@@ -345,6 +345,12 @@ fn main() {
         // Size and position of the window are kept, as macOS does for the Mac app.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .setup(|app| {
+            // An AppImage runs inside its read-only image. "Print to File" proposes the current folder
+            // if there is no documents folder, and the PDF was lost without a message.
+            #[cfg(target_os = "linux")]
+            if std::env::var_os("APPIMAGE").is_some() {
+                let _ = std::env::set_current_dir(app.path().home_dir()?);
+            }
             let local = app.path().app_data_dir()?;
             std::fs::create_dir_all(&local)?;
             let root = folder::data_folder(&local);
