@@ -32,6 +32,7 @@ interface Undo { done: string; undone: string; previous: Manifest; photos: Item[
 const state = {
   manifest: null as Manifest | null,
   loadError: "",
+  repaired: false, // loaded values differ from the stored file
   kind: "boards" as Kind,
   page: "inventory" as "inventory" | "gallery" | "stats",
   search: "",
@@ -103,7 +104,10 @@ async function load() {
     state.version ||= await getVersion();
     const loaded = await invoke<Manifest>("load");
     setLanguage(loaded.meta?.language);
-    state.manifest = normalize(repair(loaded));
+    const stored = JSON.stringify(loaded);
+    repair(loaded);
+    state.repaired = JSON.stringify(loaded) !== stored;
+    state.manifest = normalize(loaded);
     clearPreviews();
     // A reload (backup import) replaces everything; held photo files went with the old data.
     state.undo = null;
@@ -134,6 +138,7 @@ async function persist(next: Manifest, undo?: Omit<Undo, "previous" | "photos"> 
   try {
     normalize(next);
     await invoke("save", { manifest: next });
+    state.repaired = false;
     const old = state.undo;
     state.undo = undo ? { ...undo, photos: undo.photos ?? [], previous: state.manifest! } : null;
     state.notice = undo?.done ?? "";
@@ -586,6 +591,11 @@ async function exportBackup() {
   const dest = await save({ defaultPath: "keeb-shelf-backup.zip", filters: [{ name: "ZIP-Backup", extensions: ["zip"] }] });
   if (!dest) return;
   try {
+    // export_zip copies the stored file; the Mac app rejects damaged values in it.
+    if (state.repaired) {
+      await invoke("save", { manifest: state.manifest });
+      state.repaired = false;
+    }
     const macReadable = await invoke<boolean>("export_zip", { dest });
     await message(t("Backup gespeichert:\n{0}", dest) + (macReadable ? "" : "\n\n" + t("Es ist größer als 500 MiB. Die Mac-App kann es deshalb nicht einlesen.")), { title: "Keeb Shelf", kind: macReadable ? "info" : "warning" });
   } catch (e) {
