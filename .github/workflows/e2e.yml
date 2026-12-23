@@ -7,15 +7,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: prices, run: 51287086811, script: prices.mjs, kind: nsis }
-          - { name: editor, run: 51287086811, script: editor.mjs, kind: nsis }
-          - { name: photos, run: 51287086811, script: photos.mjs, kind: nsis }
-          - { name: restore, run: 51287086811, script: restore.mjs, kind: nsis }
-          - { name: comfort, run: 51287086811, script: comfort.mjs, kind: nsis }
-          - { name: report, run: 51287086811, script: report.mjs, kind: nsis }
-          - { name: linux, run: 51287086811, script: linux.mjs, kind: deb }
-          - { name: prices-linux, run: 51287086811, script: prices-linux.mjs, kind: deb }
-          - { name: report-linux, run: 51287086811, script: report-linux.mjs, kind: deb }
+          - { name: upgrade, run: 51296889251, script: upgrade.mjs, kind: nsis }
+          - { name: prices, run: 51296889251, script: prices.mjs, kind: nsis }
+          - { name: report, run: 51296889251, script: report.mjs, kind: nsis }
+          - { name: restore, run: 51296889251, script: restore.mjs, kind: nsis }
+          - { name: editor, run: 51296889251, script: editor.mjs, kind: nsis }
+          - { name: comfort, run: 51296889251, script: comfort.mjs, kind: nsis }
+          - { name: folder, run: 51296889251, script: folder.mjs, kind: nsis }
+          - { name: window, run: 51296889251, script: window.mjs, kind: nsis }
+          - { name: photos, run: 51296889251, script: photos.mjs, kind: nsis }
+          - { name: english, run: 51296889251, script: english.mjs, kind: nsis }
+          - { name: linux, run: 51296889251, script: linux.mjs, kind: deb }
+          - { name: prices-linux, run: 51296889251, script: prices-linux.mjs, kind: deb }
+          - { name: report-linux, run: 51296889251, script: report-linux.mjs, kind: deb }
+          - { name: appimage-22, run: 51296889251, script: appimage.mjs, kind: appimage, os: ubuntu-22.04 }
+          - { name: appimage-24, run: 51296889251, script: appimage.mjs, kind: appimage, os: ubuntu-24.04 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
