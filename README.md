@@ -32,6 +32,7 @@
 ## ✨ Funktionen
 
 - ⌨️ **Fünf Bereiche:** Keyboards, Keycap-Sets, Artisans, Switches und PCBs, mit Beziehungen untereinander
+- 💶 **Preise** für Keyboards, Keycap-Sets, einzelne Kits und Switches
 - 📸 **Fotos:** JPEG, PNG, WebP, GIF und HEIC, per Drag-and-drop oder aus der Zwischenablage; GPS-Daten werden entfernt
 - 🖼️ **Übersicht und Galerie** mit Suche, Filtern, Sortierung und Statistik
 - ✏️ **Sammelbearbeitung:** mehrere Einträge gemeinsam ändern, mit Rückgängig
