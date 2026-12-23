@@ -32,6 +32,7 @@ interface Undo { done: string; undone: string; previous: Manifest; photos: Item[
 const state = {
   manifest: null as Manifest | null,
   loadError: "",
+  edits: 0, // counts changes to the draft, to notice typing while a save runs
   repaired: false, // loaded values differ from the stored file
   kind: "boards" as Kind,
   page: "inventory" as "inventory" | "gallery" | "stats",
@@ -178,6 +179,7 @@ function validate(draft: Item): string | null {
 
 async function saveDraft() {
   const draft = state.draft!;
+  const edits = state.edits;
   const price = priceKey(state.kind);
   if (price) setOrDelete(draft, price, state.rawPrice.trim() ? parsePrice(state.rawPrice) : undefined);
   if (state.kind === "keycapSets") {
@@ -209,10 +211,13 @@ async function saveDraft() {
     }
   }
   if (await persist(next)) {
-    state.draft = structuredClone((next[state.kind] as Item[]).find((i) => i.id === draft.id)!);
     state.isNew = false;
-    state.dirty = false;
     state.copyOf = null;
+    // Text typed while the save ran is not in it yet: keep the draft and leave it unsaved.
+    if (state.edits === edits) {
+      state.draft = structuredClone((next[state.kind] as Item[]).find((i) => i.id === draft.id)!);
+      state.dirty = false;
+    }
   }
   render();
 }
@@ -340,9 +345,10 @@ async function loadExternalImages() {
 
 async function addPhotos() {
   if (state.isNew) return message(t("Bitte zuerst speichern, dann Fotos hinzufügen."), { title: "Keeb Shelf" });
+  const id = state.draft!.id; // another entry may be open once the dialog closes
   const picked = await open({ multiple: true, filters: [{ name: t("Bilder"), extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"] }] });
   const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
-  return addPhotosTo(state.draft!.id, paths.map(fromPath));
+  return addPhotosTo(id, paths.map(fromPath));
 }
 
 // Drop target under a point: a row of the list, a gallery card, or the editor of the open entry.
@@ -1572,6 +1578,7 @@ function readInput(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElemen
       default: d[key] = el.value;
     }
   }
+  state.edits++;
   if (!state.dirty) {
     state.dirty = true;
     // Update header buttons without re-rendering the form (keeps focus and cursor).
@@ -1618,6 +1625,7 @@ app.addEventListener("change", (e) => {
   if (state.draft && el.id === "bsw-add" && el.value) {
     state.boardSwitches.push({ switchId: el.value, quantity: 1 });
     state.dirty = true;
+    state.edits++;
     return render();
   }
   if (state.draft && (el.dataset.key || el.dataset.inst !== undefined) && (el.type === "checkbox" || el.tagName === "SELECT")) {
@@ -1713,14 +1721,17 @@ app.addEventListener("click", async (e) => {
     case "inst-add":
       (state.draft!.installations ??= []).push({ boardId: "", quantity: 0 });
       state.dirty = true;
+      state.edits++;
       return render();
     case "bsw-remove":
       state.boardSwitches.splice(Number(button.dataset.index), 1);
       state.dirty = true;
+      state.edits++;
       return render();
     case "inst-remove":
       state.draft!.installations.splice(Number(button.dataset.index), 1);
       state.dirty = true;
+      state.edits++;
       return render();
   }
 });
