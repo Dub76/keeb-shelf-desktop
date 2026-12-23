@@ -7,11 +7,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: appimage-22, run: 51260825925, script: appimage.mjs, kind: appimage, os: ubuntu-22.04 }
-          - { name: appimage-24, run: 51260825925, script: appimage.mjs, kind: appimage, os: ubuntu-24.04 }
-          - { name: report-linux, run: 51260825925, script: report-linux.mjs, kind: deb }
-          - { name: linux, run: 51260825925, script: linux.mjs, kind: deb }
-          - { name: prices-linux, run: 51260825925, script: prices-linux.mjs, kind: deb }
+          - { name: photos, run: 51268470043, script: photos.mjs, kind: nsis }
+          - { name: editor, run: 51268470043, script: editor.mjs, kind: nsis }
+          - { name: prices, run: 51268470043, script: prices.mjs, kind: nsis }
+          - { name: report, run: 51268470043, script: report.mjs, kind: nsis }
+          - { name: english, run: 51268470043, script: english.mjs, kind: nsis }
+          - { name: comfort, run: 51268470043, script: comfort.mjs, kind: nsis }
+          - { name: linux, run: 51268470043, script: linux.mjs, kind: deb }
+          - { name: prices-linux, run: 51268470043, script: prices-linux.mjs, kind: deb }
+          - { name: report-linux, run: 51268470043, script: report-linux.mjs, kind: deb }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
