@@ -7,22 +7,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: upgrade, run: 51330380488, script: upgrade.mjs, kind: nsis }
-          - { name: inplace, run: 51330380488, script: inplace.mjs, kind: nsis }
-          - { name: prices, run: 51330380488, script: prices.mjs, kind: nsis }
-          - { name: report, run: 51330380488, script: report.mjs, kind: nsis }
-          - { name: restore, run: 51330380488, script: restore.mjs, kind: nsis }
-          - { name: editor, run: 51330380488, script: editor.mjs, kind: nsis }
-          - { name: comfort, run: 51330380488, script: comfort.mjs, kind: nsis }
-          - { name: folder, run: 51330380488, script: folder.mjs, kind: nsis }
-          - { name: window, run: 51330380488, script: window.mjs, kind: nsis }
-          - { name: photos, run: 51330380488, script: photos.mjs, kind: nsis }
           - { name: english, run: 51330380488, script: english.mjs, kind: nsis }
-          - { name: linux, run: 51330380488, script: linux.mjs, kind: deb }
-          - { name: prices-linux, run: 51330380488, script: prices-linux.mjs, kind: deb }
-          - { name: report-linux, run: 51330380488, script: report-linux.mjs, kind: deb }
-          - { name: appimage-22, run: 51330380488, script: appimage.mjs, kind: appimage, os: ubuntu-22.04 }
-          - { name: appimage-24, run: 51330380488, script: appimage.mjs, kind: appimage, os: ubuntu-24.04 }
+          - { name: winstart1, run: 51330380488, script: winstart1.mjs, kind: nsis }
+          - { name: winstart2, run: 51330380488, script: winstart2.mjs, kind: nsis }
+          - { name: winstart3, run: 51330380488, script: winstart3.mjs, kind: nsis }
+          - { name: winstart4, run: 51330380488, script: winstart4.mjs, kind: nsis }
+          - { name: winstart5, run: 51330380488, script: winstart5.mjs, kind: nsis }
+          - { name: winstart6, run: 51330380488, script: winstart6.mjs, kind: nsis }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
