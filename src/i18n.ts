@@ -25,8 +25,13 @@ export function t(de: string, ...args: (string | number)[]): string {
   return text.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? ""));
 }
 
+// Kept per locale: creating a formatter for every cell makes long lists slow.
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
 export function money(value: number): string {
-  return new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" }).format(value);
+  let format = moneyFormats.get(locale());
+  if (!format) moneyFormats.set(locale(), (format = new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR" })));
+  return format.format(value);
 }
 
 export function shortDate(ms: number): string {

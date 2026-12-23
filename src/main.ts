@@ -86,8 +86,10 @@ async function photoURL(photo: Item): Promise<string> {
   return convertFileSrc(await photoPath(photo));
 }
 
-function photosOf(item: Item): Item[] {
-  const byId = new Map(state.manifest!.photos.map((p) => [p.id, p]));
+const photosById = () => new Map<string, Item>(state.manifest!.photos.map((p) => [p.id, p]));
+
+// For many items pass one map, building it takes as long as the list of all photos.
+function photosOf(item: Item, byId = photosById()): Item[] {
   return (item.photoIds ?? []).map((id: string) => byId.get(id)).filter(Boolean);
 }
 
@@ -1217,8 +1219,11 @@ function isSelected(id: string): boolean {
 }
 
 // The list is one Tab stop (the selected or first entry); arrow keys move inside it.
-function entryAttributes(item: Item, rows: Item[]): string {
-  const stop = rows.find((i) => isSelected(i.id)) ?? rows[0];
+function tabStop(rows: Item[]): Item {
+  return rows.find((i) => isSelected(i.id)) ?? rows[0];
+}
+
+function entryAttributes(item: Item, stop: Item): string {
   return `data-id="${esc(item.id)}" tabindex="${item === stop ? 0 : -1}" aria-selected="${isSelected(item.id)}"`;
 }
 
@@ -1234,6 +1239,7 @@ function renderTable(): string {
   const def = KINDS[state.kind];
   const rows = filtered();
   if (!rows.length) return emptyList();
+  const stop = tabStop(rows);
   const label = (key: string) => t(def.fields.find((f) => f.key === key)?.label ?? key);
   const col = currentQuery().column;
   const head = (c: string) => {
@@ -1241,7 +1247,7 @@ function renderTable(): string {
     return `<th ${mark ? `aria-sort="${col!.desc ? "descending" : "ascending"}"` : ""}><button data-sort="${c}" title="${t("Nach dieser Spalte sortieren")}">${esc(label(c))}${mark}</button></th>`;
   };
   return `<table role="grid" aria-multiselectable="true" aria-label="${esc(t(def.label))}"><thead><tr>${def.columns.map(head).join("")}</tr></thead><tbody>
-    ${rows.map((i) => `<tr ${entryAttributes(i, rows)} class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
+    ${rows.map((i) => `<tr ${entryAttributes(i, stop)} class="${isSelected(i.id) ? "selected" : ""}">${def.columns.map((c) => `<td>${esc(displayValue(state.kind, c, i))}</td>`).join("")}</tr>`).join("")}
   </tbody></table>`;
 }
 
@@ -1260,15 +1266,16 @@ function renderGalleryPage(): string {
 function renderGallery(): string {
   const rows = filtered();
   if (!rows.length) return emptyList();
+  const byId = photosById();
   return `<div class="gallery">${rows.map((i, n) => {
-    const main = state.manifest!.photos.find((p) => p.id === (i.mainPhotoId ?? i.photoIds?.[0]));
+    const main = byId.get(i.mainPhotoId ?? i.photoIds?.[0]);
     const detail = i.format || i.profile || i.switchType;
     const external = externalImages(i).length;
     const externalText = esc(t("{0} externe Importbilder, noch nicht geladen", external));
     return `<div class="card" role="button" data-id="${esc(i.id)}" tabindex="${n ? -1 : 0}" title="${main ? t("Foto groß ansehen") : t("Bearbeiten")}">
       ${main ? `<img data-thumb="${esc(main.id)}" alt="" draggable="false" />` : `<div class="noimg">${t("Kein Foto")}</div>`}
       <strong>${esc(i.name)}</strong><small>${esc(i.manufacturer)}</small>
-      <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${external ? `<span role="img" aria-label="${externalText}" title="${externalText}">☁ ${external}</span> · ` : ""}${esc(t("{0} Foto(s)", photosOf(i).length))}</small></div></div>`;
+      <div class="card-foot">${detail ? `<span class="tag">${esc(detail)}</span>` : ""}<small>${external ? `<span role="img" aria-label="${externalText}" title="${externalText}">☁ ${external}</span> · ` : ""}${esc(t("{0} Foto(s)", photosOf(i, byId).length))}</small></div></div>`;
   }).join("")}</div>`;
 }
 
