@@ -7,13 +7,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: english, run: 51330380488, script: english.mjs, kind: nsis }
-          - { name: winstart1, run: 51330380488, script: winstart1.mjs, kind: nsis }
-          - { name: winstart2, run: 51330380488, script: winstart2.mjs, kind: nsis }
-          - { name: winstart3, run: 51330380488, script: winstart3.mjs, kind: nsis }
-          - { name: winstart4, run: 51330380488, script: winstart4.mjs, kind: nsis }
-          - { name: winstart5, run: 51330380488, script: winstart5.mjs, kind: nsis }
-          - { name: winstart6, run: 51330380488, script: winstart6.mjs, kind: nsis }
+          - { name: prices, run: 51337528582, script: prices.mjs, kind: nsis }
+          - { name: editor, run: 51337528582, script: editor.mjs, kind: nsis }
+          - { name: comfort, run: 51337528582, script: comfort.mjs, kind: nsis }
+          - { name: english, run: 51337528582, script: english.mjs, kind: nsis }
+          - { name: linux, run: 51337528582, script: linux.mjs, kind: deb }
+          - { name: prices-linux, run: 51337528582, script: prices-linux.mjs, kind: deb }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os || (matrix.kind == 'deb' && 'ubuntu-22.04') || 'windows-latest' }}
     timeout-minutes: 90
