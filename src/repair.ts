@@ -3,6 +3,7 @@
 
 import { KINDS, KIND_ORDER } from "./fields.ts";
 import type { Kind } from "./fields.ts";
+import { statusKey } from "./csv.ts";
 import { t } from "./i18n.ts";
 import { parsePrice } from "./relations.ts";
 import type { Manifest } from "./relations.ts";
@@ -51,6 +52,8 @@ function repairItem(kind: Kind, item: Item) {
     }
   }
   item.name ??= "";
+  // The status of keycap sets was free text once; a typed "Vorhanden" becomes the matching board status.
+  if (kind === "keycapSets" && item.status) item.status = statusKey(item.status) ?? item.status;
   const notes = kind === "boards" ? "remark" : "notes";
   if (lost.length) item[notes] = [item[notes], ...lost].filter(Boolean).join("\n");
 }

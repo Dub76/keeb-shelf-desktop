@@ -162,6 +162,8 @@ async function confirmDiscard(): Promise<boolean> {
   return ask(t("Ungespeicherte Änderungen verwerfen?"), { title: "Keeb Shelf", kind: "warning", okLabel: t("Verwerfen"), cancelLabel: t("Abbrechen") });
 }
 
+const hasDate = (kind: Kind) => KINDS[kind].fields.some((f) => f.key === "purchaseDate");
+
 function validate(draft: Item): string | null {
   if (!String(draft.name ?? "").trim()) return t("Name ist ein Pflichtfeld.");
   for (const f of KINDS[state.kind].fields) {
@@ -174,7 +176,7 @@ function validate(draft: Item): string | null {
     const bad = (draft.kits ?? []).find((k: string) => state.rawKitPrices[k]?.trim() && parsePrice(state.rawKitPrices[k]) === undefined);
     if (bad !== undefined) return t("Preis für {0} ist keine gültige Zahl.", bad);
   }
-  if (state.kind === "boards" && state.rawDate.trim() && parseDate(state.rawDate) === undefined) return t("Kaufdatum bitte als TT.MM.JJJJ.");
+  if (hasDate(state.kind) && state.rawDate.trim() && parseDate(state.rawDate) === undefined) return t("Kaufdatum bitte als TT.MM.JJJJ.");
   return null;
 }
 
@@ -188,7 +190,7 @@ async function saveDraft() {
     const prices = (draft.kits ?? []).map((k: string) => [k, parsePrice(state.rawKitPrices[k] ?? "")]).filter(([, p]: [string, number | undefined]) => p !== undefined);
     setOrDelete(draft, "kitPrices", prices.length ? Object.fromEntries(prices) : undefined);
   }
-  if (kind === "boards") {
+  if (hasDate(kind)) {
     setOrDelete(draft, "purchaseDate", state.rawDate.trim() ? parseDate(state.rawDate) : undefined);
   }
   const problem = validate(draft);
@@ -1353,7 +1355,9 @@ function renderField(f: Field, d: Item): string {
     }
     case "select": {
       const value = v ?? f.omit ?? "";
-      input = `<select ${attr}>${f.options.map(([o, l]) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select>`;
+      // A free-text status from before keycap sets used the board statuses stays selectable.
+      const options: [string, string][] = !value || f.options.some(([o]) => o === value) ? f.options : [...f.options, [value, value]];
+      input = `<select ${attr}>${options.map(([o, l]) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select>`;
       break;
     }
     case "bool":

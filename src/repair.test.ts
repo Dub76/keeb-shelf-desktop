@@ -39,5 +39,7 @@ test("any JSON value in any field can be loaded", () => {
     }
     for (const key of ["meta", "lists", "photos"]) if (!Array.isArray(bad)) assert.doesNotThrow(() => normalize(repair(manifest({ [key]: bad }))), key);
   }
+  const sets = repair(manifest({ keycapSets: ["vorhanden", "Ordered", "Im Group Buy"].map((status, n) => ({ id: `k${n}`, name: "K", status })) }));
+  assert.deepEqual(sets.keycapSets.map((k: { status: string }) => k.status), ["owned", "ordered", "Im Group Buy"]);
   assert.doesNotThrow(() => normalize(repair({ schemaVersion: 6 } as unknown as Manifest)));
 });
