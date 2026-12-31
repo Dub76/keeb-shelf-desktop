@@ -201,7 +201,7 @@ export function columns(kind: Kind): Column[] {
     case "artisanSets":
       return [
         text("Name", "name"), text("Hersteller", "manufacturer"), text("Profil", "profile"), text("Material", "material"),
-        text("Status", "status"), ...(kind === "keycapSets" ? [list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices] : [list("Tags", "tags")]),
+        ...(kind === "keycapSets" ? [text("Beschriftung", "legendMethod")] : []), text("Status", "status"), ...(kind === "keycapSets" ? [list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices] : [list("Tags", "tags")]),
         text("Shop", "sourceShop"), url("Quelle", "sourceUrl"),
         { header: "Board", read: (i, m) => boardName(m, i.mountedBoardId) },
         text("Notizen", "notes"),
