@@ -51,7 +51,7 @@ test("xlsx package has every part, escapes text and links https sources", () => 
   assert.ok(boards.includes("a &lt; b &amp; c"));
   assert.ok(!boards.includes("\u0001"));
   assert.ok(entries.get("xl/worksheets/_rels/sheet3.xml.rels")!.includes('Target="https://example.com/olivia"'));
-  assert.ok(entries.get("xl/worksheets/sheet3.xml")!.includes('<hyperlink ref="K5" r:id="rId1"/>'));
+  assert.ok(entries.get("xl/worksheets/sheet3.xml")!.includes('<hyperlink ref="L5" r:id="rId1"/>'));
   for (const [path, xml] of entries) assert.ok(xml.startsWith("<?xml"), path);
 });
 
