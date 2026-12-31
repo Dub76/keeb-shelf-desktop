@@ -57,11 +57,13 @@ test("export then import into empty collection gives the same fields", () => {
 
 test("keycap, kit and switch prices round-trip like in the macOS app", () => {
   const m = manifest();
-  Object.assign(m.keycapSets[0], { purchasePrice: 129.9, kitPrices: { Novelties: 45.5, Base: 100 } });
+  Object.assign(m.keycapSets[0], { legendMethod: "Double Shot + Dye-Sub", purchasePrice: 129.9, kitPrices: { Novelties: 45.5, Base: 100 } });
   Object.assign(m.switchSets[0], { pricePer10: 6.5 });
   const keycaps = exportCsv(m, "keycapSets");
   assert.ok(keycaps.includes('129,9;"Base: 100; Novelties: 45,5"'));
   const item = previewCsv(keycaps, "keycapSets", { ...m, keycapSets: [] }).items[0];
+  assert.equal(item.legendMethod, "Double Shot + Dye-Sub");
+  assert.ok(!exportCsv(m, "artisanSets").includes("Beschriftung"));
   assert.deepEqual([item.purchasePrice, item.kitPrices], [129.9, { Base: 100, Novelties: 45.5 }]);
   const switches = exportCsv(m, "switchSets");
   assert.ok(switches.includes("Preis je 10 (€)"));

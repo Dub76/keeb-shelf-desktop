@@ -10,7 +10,7 @@ type Item = Record<string, any>;
 export const BULK_FIELDS: Record<Kind, string[]> = {
   boards: ["manufacturer", "status", "format", "color", "weightMaterial", "layout", "mounting", "caseMaterial",
     "typingAngle", "plate", "sparePlates", "pcb", "stabs", "stabMount", "purchaseShop"],
-  keycapSets: ["manufacturer", "profile", "material", "status", "sourceShop"],
+  keycapSets: ["manufacturer", "profile", "material", "legendMethod", "status", "sourceShop"],
   artisanSets: ["manufacturer", "profile", "material", "status", "sourceShop"],
   switchSets: ["switchType", "topHousingMaterial", "bottomHousingMaterial", "stemMaterial", "springType"],
   pcbs: ["manufacturer", "status", "format", "sourceShop"],

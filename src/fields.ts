@@ -64,12 +64,14 @@ export const KINDS: Record<Kind, KindDef> = {
     label: "Keycap-Sets",
     singular: "Keycap-Set",
     ownerType: "keycapSet",
-    columns: ["name", "manufacturer", "profile", "material", "status", "purchasePrice", "kitPrices"],
+    columns: ["name", "manufacturer", "profile", "material", "legendMethod", "status", "purchasePrice", "kitPrices"],
     fields: [
       { key: "name", label: "Name", type: "text", required: true },
       { key: "manufacturer", label: "Hersteller", type: "text" },
       { key: "profile", label: "Profil", type: "text" },
       { key: "material", label: "Material", type: "text" },
+      // Free text, because sets can mix both methods.
+      { key: "legendMethod", label: "Beschriftung", type: "text", list: "keycapLegendMethods", suggest: ["Double Shot", "Dye-Sub", "Double Shot + Dye-Sub"] },
       { key: "status", label: "Status", type: "select", options: boardStatus },
       { key: "kits", label: "Kits (eine Zeile je Kit)", type: "lines" },
       // Price of the set itself; kits bought in addition have their own price, keyed by kit name.
@@ -208,7 +210,7 @@ export const SECTIONS: Record<Kind, [title: string, keys: string[]][]> = {
     ["Notizen", ["remark"]],
   ],
   keycapSets: [
-    ["Basisdaten", ["name", "manufacturer", "profile", "material"]],
+    ["Basisdaten", ["name", "manufacturer", "profile", "material", "legendMethod"]],
     ["Set-Inhalt", ["kits", "sourceUrl"]],
     ["Kauf", ["status", "purchasePrice", "kitPrices", "purchaseDate", "sourceShop"]],
     ["Notizen", ["notes"]],

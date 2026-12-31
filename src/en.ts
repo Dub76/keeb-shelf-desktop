@@ -47,6 +47,7 @@ export const EN: Record<string, string> = {
   "Bericht drucken / PDF …": "Print report / PDF …",
   "Bericht fehlgeschlagen: {0}": "Report failed: {0}",
   "Bericht gespeichert:\n{0}": "Report saved:\n{0}",
+  "Beschriftung": "Legends",
   "Bestand ist beschädigt: {0}": "The collection is damaged: {0}",
   "Bestand konnte nicht geladen werden": "Inventory could not be loaded",
   "Bestand konnte nicht gelesen werden: {0}": "The collection could not be read: {0}",

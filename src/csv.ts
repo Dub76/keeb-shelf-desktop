@@ -214,7 +214,7 @@ export function columns(kind: Kind): Column[] {
       return [
         text("Name", "name"), text("Hersteller", "manufacturer"), text("Profil", "profile"), text("Material", "material"),
         ...(kind === "keycapSets"
-          ? [keycapStatus, list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices, purchaseDate]
+          ? [text("Beschriftung", "legendMethod"), keycapStatus, list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices, purchaseDate]
           : [text("Status", "status"), list("Tags", "tags")]),
         text("Shop", "sourceShop"), url("Quelle", "sourceUrl"),
         { header: "Board", read: (i, m) => boardName(m, i.mountedBoardId) },
