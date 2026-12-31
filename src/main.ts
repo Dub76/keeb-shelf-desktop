@@ -11,6 +11,7 @@ import { duplicateItem, KINDS, KIND_ORDER, newItem, priceKey, SECTIONS, type Fie
 import { statistics, type Bucket } from "./stats.ts";
 import { csvFileName, exportCsv, previewCsv, type Preview, type RowIssue } from "./csv.ts";
 import { applyBulk, BULK_FIELDS } from "./bulk.ts";
+import { hiddenValues, hideValue, unhideEntered } from "./lists.ts";
 import { buildReport, details, kitPricesText, printHtml, reportFileName, statusLabel, xlsxEntries } from "./report.ts";
 import { availableSwitches, clearImportWarnings, keepKitPrices, movePhotoOnto, normalize, parseDate, parsePrice, type Manifest } from "./relations.ts";
 import { repair } from "./repair.ts";
@@ -212,7 +213,7 @@ async function saveDraft() {
       s.installations = here?.quantity ? [...kept, { boardId: draft.id, quantity: here.quantity }] : kept;
     }
   }
-  if (await persist(next) && state.draft === draft) { // not if another entry was opened meanwhile
+  if (await persist(unhideEntered(state.manifest!, next)) && state.draft === draft) { // not if another entry was opened meanwhile
     state.isNew = false;
     state.copyOf = null;
     // Text typed while the save ran is not in it yet: keep the draft and leave it unsaved.
@@ -836,7 +837,7 @@ async function importCsvFile() {
     if (!(await confirmCsvImport(p, label, src))) return;
     const next: Manifest = structuredClone(state.manifest!);
     (next[kind] ??= []).push(...p.items);
-    if (await persist(next, { done: p.items.length === 1 ? t("1 Eintrag wurde aus CSV importiert.") : t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
+    if (await persist(unhideEntered(state.manifest!, next), { done: p.items.length === 1 ? t("1 Eintrag wurde aus CSV importiert.") : t("{0} Einträge wurden aus CSV importiert.", p.items.length), undone: t("Der CSV-Import wurde rückgängig gemacht.") })) {
       state.page = "inventory";
       state.draft = null;
       state.dirty = false;
@@ -1312,7 +1313,15 @@ function suggestions(field: Field): string[] {
   // Common values offered from the start, like the macOS app; one already entered in another case wins.
   const known = new Set([...values].map((v) => v.toLowerCase()));
   for (const v of ("suggest" in field && field.suggest) || []) if (!known.has(t(v).toLowerCase())) values.add(t(v));
-  return [...values].sort((a, b) => a.localeCompare(b, language()));
+  const hidden = hiddenValues(state.manifest!, state.kind, field);
+  return [...values].filter((v) => !hidden(v)).sort((a, b) => a.localeCompare(b, language()));
+}
+
+// Text field with its suggestions. A <datalist> cannot delete values, so the list is our own, see "suggestion list" below.
+function comboBox(f: Field, attr: string, disabled = false): string {
+  if (!suggestions(f).length) return `<input ${attr} />`;
+  return `<div class="combo" data-combo="${f.key}"><input ${attr} role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" />`
+    + `<button type="button" data-action="combo" tabindex="-1" title="${t("Vorhandene Werte")}" aria-label="${t("Vorhandene Werte")}" ${disabled ? "disabled" : ""}>▾</button></div>`;
 }
 
 function boardOptions(selected: string | undefined): string {
@@ -1329,9 +1338,8 @@ function renderField(f: Field, d: Item): string {
   switch (f.type) {
     case "text":
     case "url": {
-      const opts = f.type === "text" ? suggestions(f) : [];
-      input = `<input ${attr} type="text" value="${esc(v)}" ${opts.length ? `list="dl-${f.key}"` : ""} />` +
-        (opts.length ? `<datalist id="dl-${f.key}">${opts.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : "");
+      const text = `${attr} type="text" value="${esc(v)}"`;
+      input = f.type === "text" ? comboBox(f, text) : `<input ${text} />`;
       break;
     }
     case "textarea":
@@ -1453,9 +1461,7 @@ function renderBulk(): string {
       const value = values[key] ?? f.options[0][0];
       input = `<select ${attr}>${f.options.map(([o, l]) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select>`;
     } else {
-      const opts = suggestions(f);
-      input = `<input type="text" ${attr} value="${esc(values[key] ?? "")}" placeholder="${t("Neuer Wert")}" ${opts.length ? `list="bl-${key}"` : ""} />`
-        + (opts.length ? `<datalist id="bl-${key}">${opts.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : "");
+      input = comboBox(f, `type="text" ${attr} value="${esc(values[key] ?? "")}" placeholder="${t("Neuer Wert")}"`, !on);
     }
     return `<label class="check"><input type="checkbox" data-bulk-toggle="${key}" ${on ? "checked" : ""} /> ${esc(t(f.label))}</label>${input}`;
   }).join("");
@@ -1479,7 +1485,7 @@ async function applyBulkEdit() {
     changes[key] = values[key] ?? (f.type === "select" ? f.options[0][0] : "");
   }
   try {
-    const next = applyBulk(state.manifest!, state.kind, state.selection, changes);
+    const next = unhideEntered(state.manifest!, applyBulk(state.manifest!, state.kind, state.selection, changes));
     const n = state.selection.length;
     if (await persist(next, { done: t("{0} Einträge wurden gemeinsam geändert.", n), undone: t("Die Sammelbearbeitung wurde rückgängig gemacht.") })) state.selection = [];
   } catch (e) {
@@ -1646,6 +1652,16 @@ app.addEventListener("click", async (e) => {
   const row = target.closest<HTMLElement>("[data-id]");
   if (state.busy) return;
 
+  const box = target.closest<HTMLElement>(".combo");
+  if (box && button?.dataset.action === "combo") {
+    const open = box.querySelector("ul");
+    closeCombo();
+    if (!open) openCombo(box);
+    return box.querySelector("input")!.focus();
+  }
+  const option = target.closest<HTMLElement>(".combo li");
+  if (box && option) return button ? deleteSuggestion(box, option.dataset.value!) : chooseSuggestion(box, option.dataset.value!);
+
   if (button?.dataset.kind) {
     const page = button.dataset.page === "gallery" ? "gallery" : "inventory";
     if ((state.page === page && button.dataset.kind === state.kind) || !(await confirmDiscard())) return;
@@ -1739,6 +1755,95 @@ app.addEventListener("click", async (e) => {
       state.dirty = true;
       state.edits++;
       return render();
+  }
+});
+
+// ---------- suggestion list ----------
+// Typing or ArrowDown opens it, the ▾ button shows all values. ✕ or Shift+Delete takes a value off the list.
+
+function closeCombo() {
+  for (const ul of app.querySelectorAll(".combo ul")) {
+    const input = ul.parentElement!.querySelector("input")!;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-controls");
+    input.removeAttribute("aria-activedescendant");
+    ul.remove();
+  }
+}
+
+function openCombo(box: HTMLElement, filter = "") {
+  closeCombo();
+  const field = KINDS[state.kind].fields.find((f) => f.key === box.dataset.combo)!;
+  const wanted = filter.trim().toLowerCase();
+  const values = suggestions(field).filter((v) => v.toLowerCase().includes(wanted));
+  if (!values.length || (values.length === 1 && values[0] === filter)) return;
+  const remove = esc(t("Aus der Liste löschen (Umschalt+Entf)"));
+  box.insertAdjacentHTML("beforeend", `<ul id="combo-list" role="listbox">${values.map((v, n) =>
+    `<li id="combo-${n}" role="option" aria-selected="false" data-value="${esc(v)}"><span>${esc(v)}</span><button type="button" tabindex="-1" title="${remove}" aria-label="${remove}">✕</button></li>`).join("")}</ul>`);
+  const input = box.querySelector("input")!;
+  input.setAttribute("aria-expanded", "true");
+  input.setAttribute("aria-controls", "combo-list");
+  box.querySelector("ul")!.scrollIntoView({ block: "nearest" });
+}
+
+function chooseSuggestion(box: HTMLElement, value: string) {
+  const input = box.querySelector("input")!;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  closeCombo();
+  input.focus();
+}
+
+async function deleteSuggestion(box: HTMLElement, value: string) {
+  const key = box.dataset.combo!;
+  const field = KINDS[state.kind].fields.find((f) => f.key === key)!;
+  await persist(hideValue(state.manifest!, state.kind, field, value), {
+    done: t("„{0}“ wurde aus der Liste gelöscht. Vorhandene Einträge behalten den Wert.", value),
+    undone: t("„{0}“ steht wieder in der Liste.", value),
+  });
+  render();
+  // Stays open, so several values can be deleted in a row.
+  const again = app.querySelector<HTMLElement>(`.combo[data-combo="${key}"]`);
+  if (again) openCombo(again);
+  app.querySelector<HTMLInputElement>(`[data-key="${key}"], [data-bulk="${key}"]`)?.focus({ preventScroll: true });
+}
+
+app.addEventListener("input", (e) => {
+  const box = (e.target as HTMLElement).closest<HTMLElement>(".combo");
+  if (box) openCombo(box, (e.target as HTMLInputElement).value);
+});
+
+// The field keeps the focus while the list is used with the mouse.
+app.addEventListener("mousedown", (e) => {
+  if ((e.target as HTMLElement).closest(".combo ul, .combo > button")) e.preventDefault();
+});
+
+app.addEventListener("focusout", (e) => {
+  if ((e.target as HTMLElement).closest(".combo")) closeCombo();
+});
+
+app.addEventListener("keydown", (e) => {
+  const input = e.target as HTMLElement;
+  const box = input.closest<HTMLElement>(".combo");
+  if (!box || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  const options = [...box.querySelectorAll<HTMLElement>("li")];
+  const active = options.findIndex((o) => o.ariaSelected === "true");
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!options.length) return openCombo(box);
+    const next = options[e.key === "ArrowDown" ? (active + 1) % options.length : (active <= 0 ? options.length : active) - 1];
+    for (const o of options) o.ariaSelected = String(o === next);
+    input.setAttribute("aria-activedescendant", next.id);
+    next.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Escape" && options.length) {
+    e.preventDefault();
+    closeCombo();
+  } else if (active >= 0 && e.key === "Enter") {
+    e.preventDefault();
+    chooseSuggestion(box, options[active].dataset.value!);
+  } else if (active >= 0 && e.key === "Delete" && e.shiftKey) {
+    e.preventDefault();
+    if (!e.repeat && !state.busy) void deleteSuggestion(box, options[active].dataset.value!);
   }
 });
 
