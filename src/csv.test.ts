@@ -72,6 +72,18 @@ test("keycap, kit and switch prices round-trip like in the macOS app", () => {
   assert.ok(!exportCsv(m, "artisanSets").includes("Preis"));
 });
 
+test("keycap purchase date and status round-trip, a free-text status is kept", () => {
+  const m = manifest();
+  const purchaseDate = new Date(2026, 10, 10, 12).getTime();
+  Object.assign(m.keycapSets[0], { status: "ordered", purchaseDate });
+  const csv = exportCsv(m, "keycapSets");
+  assert.ok(csv.includes(";Bestellt;") && csv.includes(";2026-11-10;"));
+  const item = previewCsv(csv, "keycapSets", { ...m, keycapSets: [] }).items[0];
+  assert.deepEqual([item.status, new Date(item.purchaseDate).toDateString()], ["ordered", new Date(purchaseDate).toDateString()]);
+  const p = previewCsv("Name;Status\nA;Im Group Buy\nB;owned\nC;", "keycapSets", m);
+  assert.deepEqual(p.items.map((i) => i.status), ["Im Group Buy", "owned", "owned"]);
+});
+
 test("switch values are validated", () => {
   const p = previewCsv("Name;Pins;Bestand;LED-Diffusor\nA;5 pin;1.000;ja\nB;7;;\nC;;-1;\nD;;;vielleicht", "switchSets", manifest());
   assert.deepEqual(p.items.map((i) => [i.name, i.pins, i.quantity, i.ledDiffuser]), [["A", "5", 1000, true]]);

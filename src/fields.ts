@@ -72,12 +72,14 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: "material", label: "Material", type: "text" },
       // Free text, because sets can mix both methods.
       { key: "legendMethod", label: "Beschriftung", type: "text", list: "keycapLegendMethods", suggest: ["Double Shot", "Dye-Sub", "Double Shot + Dye-Sub"] },
-      { key: "status", label: "Status", type: "text", list: "keycapStatuses" },
+      { key: "status", label: "Status", type: "select", options: boardStatus },
       { key: "kits", label: "Kits (eine Zeile je Kit)", type: "lines" },
       // Price of the set itself; kits bought in addition have their own price, keyed by kit name.
       { key: "purchasePrice", label: "Preis (EUR)", type: "price" },
       { key: "kitPrices", label: "Kit-Preise (EUR)", type: "kitPrices" },
-      ...source,
+      { key: "purchaseDate", label: "Kaufdatum", type: "date" },
+      { key: "sourceShop", label: "Shop", type: "text", list: "keycapShops" },
+      { key: "sourceUrl", label: "Quelladresse (HTTPS)", type: "url" },
       { key: "notes", label: "Notizen", type: "textarea" },
     ],
   },
@@ -208,9 +210,9 @@ export const SECTIONS: Record<Kind, [title: string, keys: string[]][]> = {
     ["Notizen", ["remark"]],
   ],
   keycapSets: [
-    ["Basisdaten", ["name", "manufacturer", "profile", "material", "legendMethod", "status", "sourceShop", "sourceUrl"]],
-    ["Set-Inhalt", ["kits"]],
-    ["Kauf", ["purchasePrice", "kitPrices"]],
+    ["Basisdaten", ["name", "manufacturer", "profile", "material", "legendMethod"]],
+    ["Set-Inhalt", ["kits", "sourceUrl"]],
+    ["Kauf", ["status", "purchasePrice", "kitPrices", "purchaseDate", "sourceShop"]],
     ["Notizen", ["notes"]],
   ],
   artisanSets: [

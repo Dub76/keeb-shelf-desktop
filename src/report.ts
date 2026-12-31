@@ -37,7 +37,7 @@ const COLUMNS: Record<Kind, Column[]> = {
     ["Switches", 22, true], ["Keycaps", 22, true], ["Stabilisatoren", 18], ["Stab-Montage", 14], ["Fotos", 9],
     ["Notizen", 34], ["Geändert", 19],
   ]),
-  keycapSets: component("Kits", ["Beschriftung", 14], ["Preis", 12], ["Kit-Preise", 30]),
+  keycapSets: component("Kits", ["Beschriftung", 14], ["Preis", 12], [["Kit-Preise", 30], ["Kaufdatum", 14]]),
   artisanSets: component("Tags"),
   switchSets: cols([
     ["Name", 23, true], ["Typ", 14, true], ["Top Housing", 16], ["Bottom Housing", 16], ["Stem", 14],
@@ -52,10 +52,10 @@ const COLUMNS: Record<Kind, Column[]> = {
   ]),
 };
 
-function component(listTitle: string, detail?: [string, number], price?: [string, number], listPrices?: [string, number]): Column[] {
+function component(listTitle: string, detail?: [string, number], price?: [string, number], afterList: [string, number][] = []): Column[] {
   return cols([
     ["Name", 24, true], ["Hersteller", 18, true], ["Profil", 12, true], ["Material", 13], ...(detail ? [detail] : []), ["Status", 12, true],
-    ...(price ? [price] : []), [listTitle, 28, true], ...(listPrices ? [listPrices] : []), ["Keyboard", 22, true], ["Quelle", 18], ["Quell-URL", 34], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
+    ...(price ? [price] : []), [listTitle, 28, true], ...afterList, ["Keyboard", 22, true], ["Quelle", 18], ["Quell-URL", 34], ["Notizen", 34], ["Fotos", 9], ["Geändert", 19],
   ]);
 }
 
@@ -91,7 +91,7 @@ function values(kind: Kind, i: Item, m: Manifest): Value[] {
     case "artisanSets":
       return [
         s(i.name), s(i.manufacturer), s(i.profile), s(i.material), ...(kind === "keycapSets" ? [s(i.legendMethod)] : []), statusLabel(i.status),
-        ...(kind === "keycapSets" ? [price(i.purchasePrice), (i.kits ?? []).join(", "), kitPricesText(i)] : [(i.tags ?? []).join(", ")]), name("boards", i.mountedBoardId),
+        ...(kind === "keycapSets" ? [price(i.purchasePrice), (i.kits ?? []).join(", "), kitPricesText(i), date(i.purchaseDate)] : [(i.tags ?? []).join(", ")]), name("boards", i.mountedBoardId),
         s(i.sourceShop), { url: s(i.sourceUrl) }, s(i.notes), photos, date(i.updatedAt),
       ];
     case "switchSets": {

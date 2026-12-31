@@ -133,12 +133,33 @@ const status = (omitOwned: boolean): Column => ({
   read: (i) => STATUS.find(([s]) => s === (i.status ?? "owned"))?.[1] ?? STATUS[0][1],
   write: (i, v) => {
     if (!v) return;
-    const match = STATUS.find((names) => names.map(nameKey).includes(nameKey(v)));
+    const match = statusKey(v);
     if (!match) throw new InvalidValue("Status", v);
-    if (omitOwned && match[0] === "owned") delete i.status;
-    else i.status = match[0];
+    if (omitOwned && match === "owned") delete i.status;
+    else i.status = match;
   },
 });
+
+// The board status for a stored value or its German or English name.
+export const statusKey = (v: string): string | undefined => STATUS.find((names) => names.map(nameKey).includes(nameKey(v)))?.[0];
+
+// Keycap sets may still hold a free-text status from before they used the board statuses; it is kept.
+const keycapStatus: Column = {
+  header: "Status",
+  read: (i) => STATUS.find(([s]) => s === statusKey(i.status ?? ""))?.[1] ?? i.status ?? "",
+  write: (i, v) => { if (v) i.status = statusKey(v) ?? v; },
+};
+
+const purchaseDate: Column = {
+  header: "Kaufdatum",
+  read: (i) => (i.purchaseDate ? isoDate(i.purchaseDate) : ""),
+  write: (i, v) => {
+    if (!v) return void delete i.purchaseDate;
+    const d = parseCsvDate(v);
+    if (d === undefined) throw new InvalidValue("Kaufdatum", v);
+    i.purchaseDate = d;
+  },
+};
 
 const boardName = (m: Manifest, id: string | undefined) => m.boards.find((b: Item) => b.id === id)?.name ?? "";
 
@@ -175,16 +196,7 @@ export function columns(kind: Kind): Column[] {
         text("Tippwinkel", "typingAngle"), text("Plate", "plate"), text("Zusätzliche Plates", "sparePlates"), text("PCB", "pcb"), text("Stabilisatoren", "stabs"),
         text("Stab-Montage", "stabMount"), status(true),
         price("Preis (€)", "purchasePrice"),
-        {
-          header: "Kaufdatum",
-          read: (i) => (i.purchaseDate ? isoDate(i.purchaseDate) : ""),
-          write: (i, v) => {
-            if (!v) return void delete i.purchaseDate;
-            const d = parseCsvDate(v);
-            if (d === undefined) throw new InvalidValue("Kaufdatum", v);
-            i.purchaseDate = d;
-          },
-        },
+        purchaseDate,
         text("Shop", "purchaseShop"),
         { header: "Keycap-Set", read: (i, m) => m.keycapSets.find((k: Item) => k.id === i.keycapSetId)?.name ?? i.keycaps ?? "" },
         {
@@ -201,7 +213,9 @@ export function columns(kind: Kind): Column[] {
     case "artisanSets":
       return [
         text("Name", "name"), text("Hersteller", "manufacturer"), text("Profil", "profile"), text("Material", "material"),
-        ...(kind === "keycapSets" ? [text("Beschriftung", "legendMethod")] : []), text("Status", "status"), ...(kind === "keycapSets" ? [list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices] : [list("Tags", "tags")]),
+        ...(kind === "keycapSets"
+          ? [text("Beschriftung", "legendMethod"), keycapStatus, list("Kits", "kits"), price("Preis (€)", "purchasePrice"), kitPrices, purchaseDate]
+          : [text("Status", "status"), list("Tags", "tags")]),
         text("Shop", "sourceShop"), url("Quelle", "sourceUrl"),
         { header: "Board", read: (i, m) => boardName(m, i.mountedBoardId) },
         text("Notizen", "notes"),
