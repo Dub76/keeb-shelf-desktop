@@ -5,7 +5,7 @@
 <h1 align="center">Keeb Shelf Desktop</h1>
 
 <p align="center">
-  Deine Sammlung mechanischer Tastaturen, jetzt auch unter Windows und Linux.
+  Inventar-App für deine Sammlung mechanischer Tastaturen unter Windows und Linux.
 </p>
 
 <p align="center">
@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="#-installieren">Installieren</a> ·
-  <a href="#-funktionen">Funktionen</a> ·
-  <a href="#-austausch-mit-der-macos-app">macOS-Austausch</a> ·
-  <a href="#%EF%B8%8F-entwickeln">Entwickeln</a> ·
-  <a href="#-lizenz">Lizenz</a>
+  <a href="#installieren">Installieren</a> ·
+  <a href="#funktionen">Funktionen</a> ·
+  <a href="#austausch-mit-der-macos-app">macOS-Austausch</a> ·
+  <a href="#entwickeln">Entwickeln</a> ·
+  <a href="#lizenz">Lizenz</a>
 </p>
 
 <picture>
@@ -29,18 +29,18 @@
   <img src=".github/assets/galerie-light.png" alt="Galerie mit sechs Keyboards als Karten, darüber Suche und Filter">
 </picture>
 
-## ✨ Funktionen
+## Funktionen
 
-- ⌨️ **Fünf Bereiche:** Keyboards, Keycap-Sets, Artisans, Switches und PCBs, mit Beziehungen untereinander
-- 💶 **Preise** für Keyboards, Keycap-Sets, einzelne Kits und Switches
-- 📸 **Fotos:** JPEG, PNG, WebP, GIF und HEIC, per Drag-and-drop oder aus der Zwischenablage; GPS-Daten werden entfernt
-- 🖼️ **Übersicht und Galerie** mit Suche, Filtern, Sortierung und Statistik
-- ✏️ **Sammelbearbeitung:** mehrere Einträge gemeinsam ändern, mit Rückgängig
-- 📄 **Berichte** als Excel-Datei oder über den Druckdialog als PDF, Import und Export als CSV
-- 💾 **Backups:** ZIP-Backups von Hand oder täglich automatisch, auf Wunsch zusätzlich an einem zweiten Speicherort
-- 📁 **Datenordner** frei wählbar, zum Beispiel in einem Cloud-Ordner für zwei Computer
-- 🔄 **Updates:** die App meldet neue Versionen und prüft den Download per SHA-256
-- 🌍 **Sprachen:** Deutsch und Englisch
+- **Fünf Bereiche:** Keyboards, Keycap-Sets, Artisans, Switches und PCBs, mit Beziehungen untereinander
+- **Preise** für Keyboards, Keycap-Sets, einzelne Kits und Switches
+- **Fotos:** JPEG, PNG, WebP, GIF und HEIC, per Drag-and-drop oder aus der Zwischenablage; GPS-Daten werden entfernt
+- **Übersicht und Galerie** mit Suche, Filtern, Sortierung und Statistik
+- **Sammelbearbeitung:** mehrere Einträge gemeinsam ändern, mit Rückgängig
+- **Berichte** als Excel-Datei oder über den Druckdialog als PDF, Import und Export als CSV
+- **Backups:** ZIP-Backups von Hand oder täglich automatisch, auf Wunsch zusätzlich an einem zweiten Speicherort
+- **Datenordner** frei wählbar, zum Beispiel in einem Cloud-Ordner für zwei Computer
+- **Updates:** die App meldet neue Versionen und prüft den Download per SHA-256
+- **Sprachen:** Deutsch und Englisch
 
 <details>
 <summary><b>Weiterer Screenshot: Liste und Editor</b></summary>
@@ -51,7 +51,7 @@
 </picture>
 </details>
 
-## 📦 Installieren
+## Installieren
 
 Alle Dateien liegen beim [neuesten Release](https://github.com/Dub76/keeb-shelf-desktop/releases/latest).
 
@@ -69,7 +69,7 @@ Die Prüfsummen stehen in `SHA256SUMS.txt`.
 > [!WARNING]
 > Beim Deinstallieren unter Windows das Häkchen „Delete app data“ nicht setzen, sonst wird die Sammlung gelöscht. Das gilt auch, wenn der Setup-Assistent beim Update von Hand zuerst die alte Version entfernt.
 
-### 📁 Wo liegen die Daten?
+### Speicherort der Daten
 
 | System | Ordner |
 |---|---|
@@ -78,11 +78,11 @@ Die Prüfsummen stehen in `SHA256SUMS.txt`.
 
 Vor jedem Import sichert die App den alten Bestand unter `Backups/before-import-<Zeit>`.
 
-## 🔁 Austausch mit der macOS-App
+## Austausch mit der macOS-App
 
 Für den Mac gibt es [Keeb Shelf](https://github.com/Dub76/keeb-shelf) als eigene App. Beide Apps tauschen Sammlungen über ZIP-Backups aus (Schema 6): in der einen App exportieren, in der anderen importieren. Der Import ersetzt den vorhandenen Bestand. Die Mac-App liest Backups bis 500 MiB.
 
-## 🛠️ Entwickeln
+## Entwickeln
 
 Voraussetzungen: Node 24+ und Rust stable. Unter Linux zusätzlich:
 
@@ -97,7 +97,7 @@ npm ci
 npm run tauri dev
 ```
 
-### 🧪 Tests
+### Tests
 
 ```bash
 node --test src/*.test.ts
@@ -106,7 +106,7 @@ cd src-tauri && cargo test
 KM_REAL_BACKUP=/pfad/zum/backup.zip cargo test -- --ignored
 ```
 
-### 🚀 Installer und Releases
+### Installer und Releases
 
 [GitHub Actions](.github/workflows/desktop.yml) baut `.msi`/`.exe` (Windows) und `.AppImage`/`.deb` (Linux) als Artefakte. Lokal geht es mit `npx tauri build` auf dem jeweiligen System.
 
@@ -126,6 +126,6 @@ Bis Version 0.6.0 lag die App im Ordner `desktop/` von `Dub76/keeb-shelf`; die H
 
 </details>
 
-## 📜 Lizenz
+## Lizenz
 
 GPL-3.0-or-later, siehe [LICENSE](LICENSE) und [LICENSING.md](LICENSING.md). Die App ist ein Port des Forks [Dub76/keeb-shelf](https://github.com/Dub76/keeb-shelf) von [r3d42-git/keyboard-manager-new](https://github.com/r3d42-git/keyboard-manager-new); [LICENSE-MIT](LICENSE-MIT) gilt für die früher MIT-lizenzierten Teile.
